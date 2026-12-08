@@ -22,6 +22,7 @@
  * by position.
  */
 
+import { isAbsoluteFrontHeaderSvg, type AbsoluteFrontTeaserSlot } from "@/lib/absolutePublisher";
 import { FRONT_HEADER_BANNER_SOURCE, INSIDE_HEADER_BANNER_SOURCE } from "./HeaderGeometry";
 
 export type FrontHeaderDynamicValues = {
@@ -36,8 +37,9 @@ export type FrontHeaderDynamicValues = {
   teaserImageUrl?: string;
   /** Publisher-editable "सुविचार" (thought of the day) free text, wrapped into the masthead's own thought box (see wrapThoughtIntoTspans) -- undefined/blank leaves the template's own baked-in default text untouched. */
   dailyThought?: string;
+  absoluteTeaserSlots?: AbsoluteFrontTeaserSlot[];
 };
-type FrontHeaderTemplateField = Exclude<keyof FrontHeaderDynamicValues, "issue" | "teaserHeadline" | "teaserImageUrl" | "dailyThought">;
+type FrontHeaderTemplateField = Exclude<keyof FrontHeaderDynamicValues, "issue" | "teaserHeadline" | "teaserImageUrl" | "dailyThought" | "absoluteTeaserSlots">;
 
 export type InsideHeaderDynamicValues = {
   category: string;
@@ -102,6 +104,11 @@ const HINDI_MONTHS: Record<string, string> = {
   october: "अक्टूबर",
   november: "नवंबर",
   december: "दिसंबर",
+};
+const HINDI_MONTH_VARIANTS: Record<string, string[]> = {
+  september: ["सितंबर", "सितम्बर"],
+  november: ["नवंबर", "नवम्बर"],
+  december: ["दिसंबर", "दिसम्बर"],
 };
 
 const AKHAND_INSIDE_CATEGORY_LABELS: Record<string, string> = {
@@ -389,6 +396,127 @@ const replaceAkhandTeaserImage = (svgText: string, imageUrl: string | undefined)
 };
 
 /**
+ * The masthead prints this as "ISSUE <n>". The portal's issueNumber is often
+ * a date-stamped label ("Ank 2026-09-27") rather than a real issue count, and
+ * naively taking its first digits would print "ISSUE 2026" -- so any ISO date
+ * is stripped first, and a label left with no number keeps the artwork's own
+ * value instead of inventing one.
+ */
+const absoluteIssueNumber = (issue: string | undefined): string =>
+  firstAsciiNumber(String(issue ?? "").replace(/\d{4}-\d{2}-\d{2}/g, " "));
+
+/**
+ * "₹5 | PAGE 08" sits immediately right of the date in this masthead as fixed
+ * raster art, and the date slot was drawn for its own example value
+ * ("29 July 2025"). A full month name runs straight into it -- "September" is
+ * four characters longer than "July" -- so the month is always abbreviated to
+ * three letters here, giving a constant width whatever the month is. Left
+ * alone when the month is not Latin script (nothing to abbreviate).
+ */
+const abbreviateMonthWord = (monthYear: string): string =>
+  monthYear.replace(/\b([A-Za-z]{4,})\b/, (word) => word.slice(0, 3));
+
+const truncateAbsoluteTeaserHeadline = (headline: string, maxChars = 44): string => {
+  const normalized = headline.replace(/\s+/g, " ").trim().replace(/[।.]+\s*$/, "");
+  if (normalized.length <= maxChars) return normalized;
+  const clipped = normalized.slice(0, Math.max(1, maxChars - 3)).replace(/\s+\S*$/, "").trim();
+  return `${clipped || normalized.slice(0, maxChars - 3).trim()}...`;
+};
+
+/**
+ * Every occurrence of the placeholder is consumed, not just the first
+ * `replacements.length` of them: a slot with no live story to fill it is
+ * blanked rather than left showing the designer's own placeholder word. An
+ * 8-page edition that only yields two teasers must not print "Headline" and
+ * "category" across the masthead for the remaining boxes.
+ */
+const patchTextTagsByBodyOccurrence = (
+  svgText: string,
+  expectedBody: string,
+  replacements: string[],
+): string => {
+  let matchIndex = 0;
+  return svgText.replace(textContentPattern, (match, open: string, body: string, close: string) => {
+    if (stripXmlTags(body).replace(/\s+/g, " ").trim() !== expectedBody) {
+      return match;
+    }
+    const value = replacements[matchIndex] ?? "";
+    matchIndex += 1;
+    return `${open}${wrapReplacementPreservingTspanStyle(body, value)}${close}`;
+  });
+};
+
+const removeTextTagsByBodyOccurrence = (
+  svgText: string,
+  expectedBody: string,
+): string =>
+  svgText.replace(textContentPattern, (match, _open: string, body: string) =>
+    stripXmlTags(body).replace(/\s+/g, " ").trim() === expectedBody ? "" : match,
+  );
+
+const patchAbsoluteImageRects = (svgText: string, slots: AbsoluteFrontTeaserSlot[]): string => {
+  let index = 0;
+  return svgText.replace(/<rect\b[^>]*\bclass="st7"[^>]*>/g, (rectTag) => {
+    const slot = slots[index];
+    index += 1;
+    if (!slot?.imageUrl) {
+      return rectTag;
+    }
+    const x = rectTag.match(/\bx="([^"]+)"/)?.[1];
+    const y = rectTag.match(/\by="([^"]+)"/)?.[1];
+    const width = rectTag.match(/\bwidth="([^"]+)"/)?.[1];
+    const height = rectTag.match(/\bheight="([^"]+)"/)?.[1];
+    if (!x || !y || !width || !height) {
+      return rectTag;
+    }
+    return `<image x="${x}" y="${y}" width="${width}" height="${height}" preserveAspectRatio="xMidYMid slice" xlink:href="${escapeXmlAttribute(resolveSvgImageHref(slot.imageUrl))}"/>`;
+  });
+};
+
+export const applyAbsoluteFrontHeaderDynamicValues = (
+  svgText: string,
+  values: FrontHeaderDynamicValues,
+): string => {
+  const slots = (values.absoluteTeaserSlots ?? [])
+    .filter((slot) => slot.category || slot.headline || slot.imageUrl)
+    .slice(0, 4);
+
+  // Deliberately still runs with zero slots -- a single-page generate has no
+  // other pages to tease, and the placeholders have to be cleared either way.
+  let patched = patchTextTagsByBodyOccurrence(svgText, "category", slots.map((slot) => slot.category));
+  patched = patchTextTagsByBodyOccurrence(
+    patched,
+    "Headline",
+    slots.map((slot) => truncateAbsoluteTeaserHeadline(slot.headline)),
+  );
+  patched = patchTextTagsByBodyOccurrence(
+    patched,
+    "02",
+    slots.map((slot) => String(slot.pageNumber).padStart(2, "0")),
+  );
+  patched = removeTextTagsByBodyOccurrence(patched, "image");
+  patched = patchAbsoluteImageRects(patched, slots);
+
+  const liveIssueNumber = absoluteIssueNumber(values.issue);
+
+  patched = patched.replace(textContentPattern, (match, open: string, body: string, close: string) => {
+    const original = stripXmlTags(body).replace(/\s+/g, " ").trim();
+    if (original === "253") {
+      return `${open}${wrapReplacementPreservingTspanStyle(body, liveIssueNumber || original)}${close}`;
+    }
+    if (/^\d{1,2}\s+[A-Za-z]+\s+\d{4}\s*\|$/.test(original)) {
+      return `${open}${wrapReplacementPreservingTspanStyle(body, `${values.dateNumber} ${abbreviateMonthWord(values.monthYear)} |`)}${close}`;
+    }
+    if (WEEKDAY_NAMES.some((day) => original.startsWith(day))) {
+      return `${open}${wrapReplacementPreservingTspanStyle(body, `${values.day},`)}${close}`;
+    }
+    return match;
+  });
+
+  return patched;
+};
+
+/**
  * Replaces each known `<text>...</text>` body with today's real value, in
  * document order — regex over the raw SVG text rather than a full DOM
  * parse, safe here because the match is scoped to exactly `<text>` element
@@ -497,6 +625,9 @@ const utf8ToBase64 = (text: string) => {
 
 /** One fetch per URL per session — these files are hundreds of KB, no reason to re-fetch for every page/render. */
 const rawSvgTextCache = new Map<string, Promise<string>>();
+
+/** Draft restore replaces authoritative artwork; retry using its saved bytes. */
+export const clearHeaderSvgTemplateCache = () => rawSvgTextCache.clear();
 
 const fetchSvgText = (url: string): Promise<string> => {
   const cached = rawSvgTextCache.get(url);
@@ -755,6 +886,18 @@ export const resolveFrontHeaderSvgSource = async (
       resolvedValues = { ...values, teaserImageUrl: inlined };
     }
   }
+  if (isAbsoluteFrontHeaderSvg(rawSvg) && values.absoluteTeaserSlots?.some((slot) => slot.imageUrl.startsWith("http"))) {
+    const absoluteTeaserSlots = await Promise.all(
+      values.absoluteTeaserSlots.map(async (slot) => {
+        if (!slot.imageUrl.startsWith("http")) {
+          return slot;
+        }
+        const inlined = await inlineRemoteImage(slot.imageUrl);
+        return inlined ? { ...slot, imageUrl: inlined } : slot;
+      }),
+    );
+    resolvedValues = { ...resolvedValues, absoluteTeaserSlots };
+  }
 
   // A file whose own layer names match the publisher-facing naming guide
   // (place/day/date/ank) wins over every other path, named or positional --
@@ -769,7 +912,9 @@ export const resolveFrontHeaderSvgSource = async (
   // Akhand Doot's is, not just a data: URL) goes through the generic,
   // content-based matcher instead of guessing at a position that was never
   // confirmed for that file.
-  const patchedSvg = namedResult
+  const patchedSvg = isAbsoluteFrontHeaderSvg(rawSvg)
+    ? applyAbsoluteFrontHeaderDynamicValues(rawSvg, resolvedValues)
+    : namedResult
     ?? (isAkhand
       ? applyAkhandFrontHeaderDynamicValues(rawSvg, resolvedValues)
       : templateUrl === FRONT_HEADER_BANNER_SOURCE
@@ -787,6 +932,17 @@ export const resolveFrontHeaderSvgSource = async (
   // rely on the generic content-based matcher) from updating at all.
   const finalSvg = applyThoughtBoxToSvg(patchedSvg, resolvedValues.dailyThought);
   return `data:image/svg+xml;base64,${utf8ToBase64(finalSvg)}`;
+};
+
+/** Cliffdemo2's date starts at 68.2788; its masthead divider starts at 256.32. */
+export const fitCliffDemo2InsideHeaderDate = (svgText: string): string => {
+  // Identify the publisher's artwork, including uploaded/data-URI copies.
+  // Other publishers and the default Cliff template keep their own geometry.
+  if (!svgText.includes('matrix(1 0 0 1 617 31.3)') ||
+      !svgText.includes('matrix(1 0 0 1 31.13 31.2759)')) return svgText;
+  return svgText.replace(textContentPattern, (match, open: string, body: string, close: string) =>
+    open.includes('matrix(1 0 0 1 68.2788 30.0854)')
+      ? `${withTextLength(open, 180)}${body}${close}` : match);
 };
 
 export const resolveInsideHeaderSvgSource = async (
@@ -807,7 +963,7 @@ export const resolveInsideHeaderSvgSource = async (
           : templateUrl === INSIDE_HEADER_BANNER_SOURCE
             ? applyInsideHeaderDynamicValues(rawSvg, values)
             : applyGenericInsideHeaderDynamicValues(rawSvg, values));
-  return `data:image/svg+xml;base64,${utf8ToBase64(patchedSvg)}`;
+  return `data:image/svg+xml;base64,${utf8ToBase64(fitCliffDemo2InsideHeaderDate(patchedSvg))}`;
 };
 
 // A publisher who uploads through the standard profile picker (not the
@@ -832,7 +988,7 @@ const MONTH_NAMES = [
 // recognised, not just English (HINDI_DAYS/HINDI_MONTHS are defined above
 // for the Akhand-specific functions but are plain word maps, reusable here).
 const HINDI_DAY_WORDS = Object.values(HINDI_DAYS);
-const HINDI_MONTH_WORDS = Object.values(HINDI_MONTHS);
+const HINDI_MONTH_WORDS = Array.from(new Set([...Object.values(HINDI_MONTHS), ...Object.values(HINDI_MONTH_VARIANTS).flat()]));
 const weekdayPattern = new RegExp(`\\b(${WEEKDAY_NAMES.join("|")})\\b|(${HINDI_DAY_WORDS.join("|")})`, "i");
 const monthWordPattern = new RegExp(`\\b(${MONTH_NAMES.join("|")})\\b|(${HINDI_MONTH_WORDS.join("|")})`, "i");
 // A 4-digit run isn't automatically "the year" everywhere it appears (a bare
@@ -979,10 +1135,18 @@ const liveWeekdayForMatch = (matchedWord: string, live: LiveDateParts): string =
     ? HINDI_DAYS[live.weekday.toLowerCase()] ?? live.weekday
     : live.weekday;
 
-const liveMonthForMatch = (matchedWord: string, live: LiveDateParts): string =>
-  HINDI_MONTH_WORDS.includes(matchedWord)
-    ? HINDI_MONTHS[live.monthName.toLowerCase()] ?? live.monthName
-    : live.monthName;
+const liveMonthForMatch = (matchedWord: string, live: LiveDateParts): string => {
+  if (!HINDI_MONTH_WORDS.includes(matchedWord)) {
+    return live.monthName;
+  }
+
+  const monthKey = live.monthName.toLowerCase();
+  const variants = HINDI_MONTH_VARIANTS[monthKey];
+  if (variants?.includes(matchedWord)) {
+    return matchedWord;
+  }
+  return HINDI_MONTHS[monthKey] ?? live.monthName;
+};
 
 /**
  * Rewrites just the date/weekday/day-of-month/year TOKENS found inside an

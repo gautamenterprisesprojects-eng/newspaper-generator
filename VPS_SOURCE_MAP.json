@@ -1,0 +1,88 @@
+{
+  "schemaVersion": 1,
+  "capturedAtUtc": "2026-12-08T06:50:17.595150+00:00",
+  "primarySource": {
+    "container": "newspaper_audit_fixes_20261207_v2",
+    "port": 3183,
+    "imageId": "sha256:a63a4414b3f220cd73799adbb60fd077beb868d2e27253111ee7b8944bb56ac5"
+  },
+  "includedDirectories": [
+    "src",
+    "scripts",
+    "public"
+  ],
+  "includedRootFiles": [
+    "package.json",
+    "package-lock.json",
+    "tsconfig.json",
+    "next.config.ts",
+    "Dockerfile"
+  ],
+  "serviceVersions": [
+    {
+      "container": "newspaper_audit_fixes_20261207_v2",
+      "port": 3183,
+      "imageId": "sha256:a63a4414b3f220cd73799adbb60fd077beb868d2e27253111ee7b8944bb56ac5",
+      "files": 1068
+    },
+    {
+      "container": "newspaper_generator",
+      "port": 3002,
+      "imageId": "sha256:78795ecb06c29d5bc4c21e5918bd97e4e1901fc014d4110594fe1558e7252440",
+      "files": 548
+    },
+    {
+      "container": "newspaper_wizard_stability_20261201_v2",
+      "port": 3152,
+      "imageId": "sha256:a63a4414b3f220cd73799adbb60fd077beb868d2e27253111ee7b8944bb56ac5",
+      "files": 1050
+    },
+    {
+      "container": "newspaper_wizard_sandbox_byline_v3_20261129",
+      "port": 3137,
+      "imageId": "sha256:45afdbb8ff5f13f535d7e0a68919d67413b72b9c4dbea23314b46cbf242246ef",
+      "files": 1009
+    },
+    {
+      "container": "newspaper_generator_sandbox_semantic_v2_20261128",
+      "port": 3124,
+      "imageId": "sha256:a32b5188e25f4b0bb03279676f22e9861787e86cbb31aad5edebd836b1f509af",
+      "files": 997
+    },
+    {
+      "container": "newspaper_planner_mynews_v3_generator_20261128",
+      "port": 3134,
+      "imageId": "sha256:3f232a93412edeae77a8d5138b2e1d38646b38e6766003a0d1bfe8830a161533",
+      "files": 1000
+    },
+    {
+      "container": "newspaper_generator_manual_categories_20261119",
+      "port": 3077,
+      "imageId": "sha256:fc6de04d2f53e1d3fcb1974f9313ea67d98b2db15f1165550baaa1405fd4924a",
+      "files": 861
+    },
+    {
+      "container": "newspaper_generator_layouts_20261028",
+      "port": 3005,
+      "imageId": "sha256:22e8ea3727af4a18f1df0eb416d66fcd1291810ca9906804b16af931e58724bf",
+      "files": 656
+    },
+    {
+      "container": "newspaper_generator_shabd_20261029",
+      "port": 3006,
+      "imageId": "sha256:d9f845a4dcea7c7392a47ad8b27f4feebbe4d61cde41ab17a82d6ffa6cf699ef",
+      "files": 737
+    }
+  ],
+  "credentialRedactions": [
+    "src/app/api/editorial/route.ts",
+    "src/app/api/newswire/route.ts",
+    "src/app/api/print-image/route.ts"
+  ],
+  "notes": [
+    "Primary project source is the live UI snapshot.",
+    "Production APIs run from separate releases; their complete local snapshots are not included in this commit.",
+    "Three embedded API credential defaults were replaced by environment-variable lookups in the public Git export.",
+    "Environment files, databases, local artifacts and compiled build output are excluded."
+  ]
+}

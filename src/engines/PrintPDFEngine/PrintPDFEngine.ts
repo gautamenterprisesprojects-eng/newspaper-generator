@@ -1,7 +1,12 @@
+import {shapeCommands} from "@/lib/sandbox/shapeGeometry";
+import {roundedHeadlineBackground,type HeadlineBackgroundPaint} from "@/lib/sandbox/roundedHeadlineBackground";
+import {expandSemanticPrintArticles} from "@/lib/sandbox/semanticPrint";
+import {unscaleRegionLine} from "@/lib/sandbox/regionTransforms";
 import "regenerator-runtime/runtime";
 import fontkit from "@pdf-lib/fontkit";
 import {
-  clip,
+  clip,moveTo,lineTo,appendBezierCurve,closePath,
+  concatTransformationMatrix,
   cmyk,
   endPath,
   PDFDocument,
@@ -23,6 +28,7 @@ import type {
   PullQuoteLayout,
 } from "@/types/editor";
 import { layoutFrameTextBlock } from "@/engines/FrameLayout/FrameLayoutEngine";
+import { computeImageDrawRect } from "@/engines/ImagePlacement/computeImageDrawRect";
 import type {
   PrintPDFArticle,
   PrintPDFColor,
@@ -192,6 +198,10 @@ const getFontRole = (style: ArticleTextStyle) => {
     return "editorialHeadline";
   }
 
+  if (family.includes("tinos")) {
+    return "englishBody";
+  }
+
   if (family.includes("extra condensed")) {
     return "bodySerifCondensed";
   }
@@ -256,6 +266,7 @@ const createFontFallback = async (pdfDoc: PDFDocument) => {
 
   return {
     serif,
+    englishBody: serif,
     bodySerifCondensed: serif,
     sans: await pdfDoc.embedFont(StandardFonts.Helvetica),
     mono: await pdfDoc.embedFont(StandardFonts.Courier),
@@ -317,6 +328,7 @@ const embedFonts = async (
   return {
     fontsByRole: {
       serif: fontsByRole.get("serif"),
+      englishBody: fontsByRole.get("englishBody") ?? fontsByRole.get("serif"),
       bodySerifCondensed: fontsByRole.get("bodySerifCondensed") ?? fontsByRole.get("serif"),
       editorialHeadline: fontsByRole.get("editorialHeadline") ?? fontsByRole.get("serif"),
       headlineRozha: fontsByRole.get("headlineRozha") ?? fontsByRole.get("serif"),
@@ -424,6 +436,7 @@ const drawRectangle = ({
   strokeWidth,
   dash,
   opacity,
+  radius,
 }: {
   page: PDFPage;
   mediaHeight: number;
@@ -437,6 +450,7 @@ const drawRectangle = ({
   strokeWidth?: number;
   dash?: number[];
   opacity?: number;
+  radius?: number;
 }) => {
   const fillColor = parsePrintColor(fill);
   const strokeColor = parsePrintColor(stroke);
@@ -445,6 +459,7 @@ const drawRectangle = ({
     return;
   }
 
+  if(radius&&radius>0){const commands=shapeCommands({x:0,y:0,width,height},{mode:"rounded",radius});const path=commands.map(p=>p.op==="Z"?"Z":p.op==="C"?`C ${p.x1} ${p.y1} ${p.x2} ${p.y2} ${p.x} ${p.y}`:`${p.op} ${p.x} ${p.y}`).join(" ");page.drawSvgPath(path,{x:trimOffset+x,y:toPdfY(mediaHeight,trimOffset,y,0),color:fillColor?toCmyk(fillColor):undefined,borderColor:strokeColor?toCmyk(strokeColor):undefined,borderWidth:strokeColor?strokeWidth??1:0,opacity:typeof opacity==="number"?clampUnit(opacity):undefined});return;}
   page.drawRectangle({
     x: trimOffset + x,
     y: toPdfY(mediaHeight, trimOffset, y, height),
@@ -688,10 +703,10 @@ const drawTextSegmentLine = ({
     const x = trimOffset + articleX + segmentX;
 
     if (segment.role === "byline-dot" || segmentText === "\u2022" || /_*BYLINE[\s_-]*DOT_*/i.test(segmentText)) {
-      const dotRadius = Math.max(2.1, segment.style.fontSize * 0.28);
+      const dotRadius = segment.sandboxBylineDot?Math.max(1.8,segment.style.fontSize*.22):Math.max(2.1, segment.style.fontSize * 0.28);
       page.drawCircle({
         x: x + segmentWidth / 2,
-        y: toPdfY(mediaHeight, trimOffset, articleY + segmentY, segmentHeight) + segmentHeight * 0.5,
+        y: toPdfY(mediaHeight, trimOffset, articleY + segmentY, segmentHeight) + segmentHeight * (segment.sandboxBylineDot?.44:.5),
         size: dotRadius,
         color: toCmyk(color),
         opacity: segment.style.opacity ?? 1,
@@ -778,6 +793,8 @@ const drawTextBlock = ({
   articleX,
   articleY,
   fontsByRole,
+  horizontalScale = false,
+  backgroundPaint,
 }: {
   block: ArticleLayoutTextBlock;
   page: PDFPage;
@@ -786,11 +803,20 @@ const drawTextBlock = ({
   articleX: number;
   articleY: number;
   fontsByRole: PdfFontsByRole;
+  horizontalScale?: boolean;
+  backgroundPaint?: HeadlineBackgroundPaint;
 }) => {
+  backgroundPaint??=block.sandboxBackground?.clip?{...block.sandboxBackground,clip:block.sandboxBackground.clip}:undefined;
   const frameLayout = layoutFrameTextBlock(block);
   const displayBlock = frameLayout.block;
   const frameBounds = frameLayout.frameBounds;
 
+  if(backgroundPaint){
+    const ops=shapeCommands(backgroundPaint.clip,{mode:"rounded",radius:backgroundPaint.clip.radius}).map(p=>p.op==="Z"?closePath():p.op==="M"?moveTo(trimOffset+articleX+p.x,toPdfY(mediaHeight,trimOffset,articleY+p.y,0)):p.op==="L"?lineTo(trimOffset+articleX+p.x,toPdfY(mediaHeight,trimOffset,articleY+p.y,0)):appendBezierCurve(trimOffset+articleX+p.x1,toPdfY(mediaHeight,trimOffset,articleY+p.y1,0),trimOffset+articleX+p.x2,toPdfY(mediaHeight,trimOffset,articleY+p.y2,0),trimOffset+articleX+p.x,toPdfY(mediaHeight,trimOffset,articleY+p.y,0)));
+    page.pushOperators(pushGraphicsState(),...ops,clip(),endPath());
+    drawRectangle({page,mediaHeight,trimOffset,x:articleX+backgroundPaint.bounds.x,y:articleY+backgroundPaint.bounds.y,width:backgroundPaint.bounds.width,height:backgroundPaint.bounds.height,fill:backgroundPaint.fill??displayBlock.containerStyle?.containerBackgroundColor,opacity:backgroundPaint.opacity??displayBlock.containerStyle?.containerOpacity,radius:backgroundPaint.radius});
+    page.pushOperators(popGraphicsState());
+  }
   if (displayBlock.containerStyle && frameBounds) {
     drawRectangle({
       page,
@@ -801,7 +827,7 @@ const drawTextBlock = ({
       width: frameBounds.width,
       height: frameBounds.height,
       fill:
-        displayBlock.containerStyle.containerBackgroundColor === "transparent"
+        backgroundPaint || displayBlock.containerStyle.containerBackgroundColor === "transparent"
           ? undefined
           : displayBlock.containerStyle.containerBackgroundColor,
       stroke:
@@ -815,6 +841,12 @@ const drawTextBlock = ({
   }
 
   for (const line of displayBlock.lineBoxes) {
+    const scale=horizontalScale||line.sandboxTextScaleX!==undefined ? line.scaleX??1 : 1;
+    const scaled=Number.isFinite(scale)&&Math.abs(scale-1)>.001;
+    if(scaled) {
+      const anchor=trimOffset+articleX+line.x;
+      page.pushOperators(pushGraphicsState(),concatTransformationMatrix(scale,0,0,1,anchor*(1-scale),0));
+    }
     if (drawTextSegmentLine({
       page,
       mediaHeight,
@@ -826,12 +858,14 @@ const drawTextBlock = ({
       blockX: displayBlock.x,
       blockWidth: displayBlock.width,
     })) {
+      if(scaled)page.pushOperators(popGraphicsState());
       continue;
     }
 
     const font = fontsByRole[getFontRole(line.style)] ?? fontsByRole.sans;
 
     if (!font) {
+      if(scaled)page.pushOperators(popGraphicsState());
       continue;
     }
 
@@ -844,6 +878,7 @@ const drawTextBlock = ({
       articleY,
       font,
     });
+    if(scaled)page.pushOperators(popGraphicsState());
   }
 };
 
@@ -917,10 +952,20 @@ const drawFactBox = (
     width: factBox.width,
     height: factBox.height,
     fill: factBox.fill,
-    stroke: factBox.stroke,
-    strokeWidth: factBox.strokeWidth,
+    radius: factBox.borderRadius,
+    opacity: factBox.fillOpacity,
+    stroke: factBox.fillOpacity === undefined ? factBox.stroke : undefined,
+    strokeWidth: factBox.fillOpacity === undefined ? factBox.strokeWidth : 0,
   });
+  if (factBox.fillOpacity !== undefined && factBox.strokeWidth > 0) drawRectangle({page,mediaHeight,trimOffset,x:articleX+factBox.x,y:articleY+factBox.y,width:factBox.width,height:factBox.height,stroke:factBox.stroke,strokeWidth:factBox.strokeWidth,radius:factBox.borderRadius});
   drawTextBlock({ block: factBox.headline, page, mediaHeight, trimOffset, articleX, articleY, fontsByRole });
+  for(const divider of factBox.dividers??[])drawRectangle({page,mediaHeight,trimOffset,x:articleX+divider.x,y:articleY+divider.y,width:divider.width,height:divider.height,fill:divider.color});
+  for(const mark of factBox.bulletinMarks??[]){
+    const color=parsePrintColor(mark.color);if(!color)continue;
+    if(mark.shape==="disc")page.drawCircle({x:trimOffset+articleX+mark.x+mark.size/2,y:toPdfY(mediaHeight,trimOffset,articleY+mark.y+mark.size/2,0),size:mark.size/2,color:toCmyk(color),opacity:mark.opacity});
+    else if(mark.shape==="diamond")page.drawSvgPath(`M ${mark.size/2} 0 L ${mark.size} ${mark.size/2} L ${mark.size/2} ${mark.size} L 0 ${mark.size/2} Z`,{x:trimOffset+articleX+mark.x,y:toPdfY(mediaHeight,trimOffset,articleY+mark.y,0),color:toCmyk(color),opacity:mark.opacity});
+    else drawRectangle({page,mediaHeight,trimOffset,x:articleX+mark.x,y:articleY+mark.y,width:mark.size,height:mark.shape==="dash"?Math.max(.5,mark.size/4):mark.size,fill:mark.color,opacity:mark.opacity});
+  }
 
   for (const bullet of factBox.bullets) {
     drawTextBlock({ block: bullet, page, mediaHeight, trimOffset, articleX, articleY, fontsByRole });
@@ -1057,7 +1102,8 @@ const drawArticle = ({
     y: articleY,
     width: articleBox.width,
     height: articleBox.height,
-    fill:
+    radius:layout.containerStyles?.article?.containerBorderRadius,
+    fill: layout.semanticTransparentPaper?undefined:
       layout.containerStyles?.article?.containerBackgroundColor &&
       layout.containerStyles.article.containerBackgroundColor !== "transparent"
         ? layout.containerStyles.article.containerBackgroundColor
@@ -1065,6 +1111,19 @@ const drawArticle = ({
     stroke: layout.containerStyles?.article?.containerBorderWidth ? (layout.containerStyles.article.containerBorderColor || "#000000") : undefined,
     strokeWidth: layout.containerStyles?.article?.containerBorderWidth || 0,
   });
+
+  for(const box of layout.semanticOutlines??[])drawRectangle({page,mediaHeight,trimOffset,x:articleX+box.x,y:articleY+box.y,width:box.width,height:box.height,stroke:box.stroke,strokeWidth:box.strokeWidth,radius:box.cornerRadius});
+  if(layout.sandboxBodyBackground){
+    const paint=layout.sandboxBodyBackground,c=paint.clip;
+    page.pushOperators(pushGraphicsState());
+    if(c){const ops=shapeCommands(c,{mode:"rounded",radius:c.radius}).map(p=>p.op==="Z"?closePath():p.op==="M"?moveTo(trimOffset+articleX+p.x,toPdfY(mediaHeight,trimOffset,articleY+p.y,0)):p.op==="L"?lineTo(trimOffset+articleX+p.x,toPdfY(mediaHeight,trimOffset,articleY+p.y,0)):appendBezierCurve(trimOffset+articleX+p.x1,toPdfY(mediaHeight,trimOffset,articleY+p.y1,0),trimOffset+articleX+p.x2,toPdfY(mediaHeight,trimOffset,articleY+p.y2,0),trimOffset+articleX+p.x,toPdfY(mediaHeight,trimOffset,articleY+p.y,0)));page.pushOperators(...ops,clip(),endPath());}
+    drawRectangle({page,mediaHeight,trimOffset,x:articleX+paint.bounds.x,y:articleY+paint.bounds.y,width:paint.bounds.width,height:paint.bounds.height,fill:paint.fill,opacity:paint.opacity,radius:paint.radius});
+    page.pushOperators(popGraphicsState());
+  }
+  if (!layout.sandboxBodyBackground && "compositionSettings" in articleBox && (articleBox.compositionSettings as {sandbox?:unknown})?.sandbox && layout.body.fill) {
+    const top=layout.body.fillOpacity!==undefined?layout.body.y:Math.min(...layout.body.columns.map(column=>column.y),layout.body.y+layout.body.height);
+    drawRectangle({page,mediaHeight,trimOffset,x:articleX+layout.body.x,y:articleY+top,width:layout.body.width,height:Math.max(0,layout.body.y+layout.body.height-top),fill:layout.body.fill,opacity:layout.body.fillOpacity});
+  }
 
   if (layout.kicker) {
     drawEditorialLabel(layout.kicker, page, mediaHeight, trimOffset, articleX, articleY, fontsByRole);
@@ -1074,7 +1133,7 @@ const drawArticle = ({
     drawEditorialLabel(layout.strap, page, mediaHeight, trimOffset, articleX, articleY, fontsByRole);
   }
 
-  drawTextBlock({ block: layout.headline, page, mediaHeight, trimOffset, articleX, articleY, fontsByRole });
+  drawTextBlock({ block: layout.headline, page, mediaHeight, trimOffset, articleX, articleY, fontsByRole, horizontalScale: "compositionSettings" in articleBox && Boolean((articleBox.compositionSettings as {sandbox?:unknown})?.sandbox),backgroundPaint:roundedHeadlineBackground(articleBox,layout) });
   if (layout.subheadlineBackground) {
     drawRectangle({
       page,
@@ -1162,7 +1221,15 @@ const drawArticle = ({
       const frameW = layout.image.width;
       const frameH = layout.image.height;
 
-      // Stretch the full embedded image into the same fixed frame as the editor.
+      // The frame is the window; the picture inside it may be zoomed/slid by
+      // the publisher (story.imageCrop). Same helper as the on-screen preview.
+      const drawRect = computeImageDrawRect(
+        { x: articleX + layout.image.x, y: articleY + layout.image.y, width: frameW, height: frameH },
+        layout.image.crop,
+      );
+      if(layout.image.sandboxShape&&layout.image.sandboxShape.mode!=="rectangle"){const scale=Math.max(frameW/asset.pixelWidth,frameH/asset.pixelHeight),zoom=drawRect.width/frameW,w=asset.pixelWidth*scale*zoom,h=asset.pixelHeight*scale*zoom;drawRect.x+=(drawRect.width-w)/2;drawRect.y+=(drawRect.height-h)/2;drawRect.width=w;drawRect.height=h;}
+      const drawX = trimOffset + drawRect.x;
+      const drawY = toPdfY(mediaHeight, trimOffset, drawRect.y, drawRect.height);
       if (debugImages) console.log(`[ImageExportDiagnostic] Image clipping rectangle: frameX=${frameX}, frameY=${frameY}, frameW=${frameW}, frameH=${frameH}`);
 
       // Safe graphics-state restoration
@@ -1171,17 +1238,14 @@ const drawArticle = ({
         page.pushOperators(pushGraphicsState());
         graphicsStatePushed = true;
         
-        page.pushOperators(
-          rectangle(frameX, frameY, frameW, frameH),
-          clip(),
-          endPath(),
-        );
+        if(layout.image.sandboxShape&&layout.image.sandboxShape.mode!=="rectangle"){const ops=shapeCommands(layout.image,layout.image.sandboxShape).map(p=>p.op==="Z"?closePath():p.op==="M"?moveTo(trimOffset+articleX+p.x,toPdfY(mediaHeight,trimOffset,articleY+p.y,0)):p.op==="L"?lineTo(trimOffset+articleX+p.x,toPdfY(mediaHeight,trimOffset,articleY+p.y,0)):appendBezierCurve(trimOffset+articleX+p.x1,toPdfY(mediaHeight,trimOffset,articleY+p.y1,0),trimOffset+articleX+p.x2,toPdfY(mediaHeight,trimOffset,articleY+p.y2,0),trimOffset+articleX+p.x,toPdfY(mediaHeight,trimOffset,articleY+p.y,0)));page.pushOperators(...ops,clip(),endPath());}
+        else page.pushOperators(rectangle(frameX,frameY,frameW,frameH),clip(),endPath());
 
         page.drawImage(image, {
-          x: frameX,
-          y: frameY,
-          width: frameW,
-          height: frameH,
+          x: drawX,
+          y: drawY,
+          width: drawRect.width,
+          height: drawRect.height,
         });
         if (debugImages) console.log(`[ImageExportDiagnostic] Successfully executed page.drawImage for imageAssetId=${article.imageAssetId}`);
       } catch (e) {
@@ -1222,7 +1286,11 @@ const drawArticle = ({
   }
 
   for (const column of layout.body.columns) {
-    for (const line of column.lines) {
+    for (const physicalLine of column.lines) {
+      const regionScale=physicalLine.sandboxTextScaleX??1;
+      const line=regionScale===1?physicalLine:unscaleRegionLine(physicalLine,regionScale);
+      if(regionScale!==1){const anchor=trimOffset+articleX+line.x;page.pushOperators(pushGraphicsState(),concatTransformationMatrix(regionScale,0,0,1,anchor*(1-regionScale),0));}
+      try {
       if (drawTextSegmentLine({ page, mediaHeight, trimOffset, line, articleX, articleY, fontsByRole, justifySegments: true })) {
         continue;
       }
@@ -1232,6 +1300,8 @@ const drawArticle = ({
       if (font) {
         drawTextLine({ page, mediaHeight, trimOffset, line, articleX, articleY, font });
       }
+    
+      }finally{if(regionScale!==1)page.pushOperators(popGraphicsState());}
     }
   }
 
@@ -1340,6 +1410,7 @@ const validatePageBoundaries = (
 export const generatePrintPDF = async (
   input: PrintPDFDocumentInput,
 ): Promise<PrintPDFResult> => {
+  if(input.pages.some(p=>p.articles.some(a=>a.layout.semanticInsets?.length)))input={...input,pages:input.pages.map(p=>({...p,articles:expandSemanticPrintArticles(p.articles)}))};
   const options = {
     ...defaultOptions,
     ...input.options,

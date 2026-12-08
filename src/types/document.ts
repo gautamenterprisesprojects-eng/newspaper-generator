@@ -1,4 +1,5 @@
 import type {
+  ArticleCompositionSettings,
   ArticleCompositionMetrics,
   ArticleData,
   ArticleBoxModel,
@@ -344,6 +345,32 @@ export type NewspaperDocumentMetadata = {
 };
 
 export type NewspaperStoryObject = {
+  sandboxLayout?: { settings: ArticleCompositionSettings; language?: "hindi" | "english" };
+  cliffDualSection?: { slotNumber: number; language?: "hindi" | "english"; settings: ArticleCompositionSettings; headlineColor?: string };
+  swadeshPage4?: { slotNumber: number; language?: "hindi" | "english"; copy?: ArticleData["swadeshPage4"] };
+  swadeshPage3?: { slotNumber: number; language?: "hindi" | "english"; copy?: ArticleData["swadeshPage3"] };
+  swadeshPlainNine?: {
+    slotNumber: number;
+    language?: "hindi" | "english";
+    settings: ArticleCompositionSettings;
+    colors: Pick<ArticleData, "headlineColor" | "inlineSubheadingColor" | "kickerLabelColor">;
+  };
+  swadeshPage5?: { slotNumber: number; language?: "hindi" | "english"; copy?: ArticleData["swadeshPage5"] };
+  swadeshPage6?: { slotNumber: number; language?: "hindi" | "english"; copy?: ArticleData["swadeshPage6"] };
+  referenceEdits?: import("@/engines/ReferenceEditing/ReferenceEditingTypes").ReferenceEdits;
+  swadeshPage1?: { slotNumber: number; language?: "hindi" | "english"; copy?: ArticleData["swadeshPage1"] };
+  shabdPage2?: { slotNumber: number; language?: "hindi" | "english" };
+  shabdPage3?: { slotNumber: number; language?: "hindi" | "english" };
+  shabdPage4?: { slotNumber: number; language?: "hindi" | "english" };
+  shabdPage5?: { slotNumber: number; language?: "hindi" | "english"; summaryBullets?: string[] };
+  shabdPage6?: { slotNumber: number; language?: "hindi" | "english"; summaryBullets?: string[] };
+  shabdPage7?: { slotNumber: number; language?: "hindi" | "english"; summaryBullets?: string[] };
+  shabdPage8?: { slotNumber: number; language?: "hindi" | "english"; summaryBullets?: string[] };
+  shabdPage1?: { slotNumber: number; language?: "hindi" | "english"; summaryBullets?: string[] };
+  swadeshPage8?: { slotNumber: number; language?: "hindi" | "english"; copy?: ArticleData["swadeshPage8"] };
+  swadeshPage7?: { slotNumber: number; language?: "hindi" | "english"; copy?: ArticleData["swadeshPage7"] };
+  /** Optional state belonging only to the measured Bhopal inside-page layout. */
+  bhopalPage2?: { slotNumber: number; language?: "hindi" | "english"; portraitSource?: string };
   id: NewspaperStoryId;
   name?: string;
   category?: string;
@@ -393,6 +420,7 @@ export type NewspaperStoryPlacement = ArticleBoxModel & {
   columnSpan: StoryColumnSpan;
   locked?: boolean;
   hidden?: boolean;
+  templateStoryNumber?: StoryFrame["templateStoryNumber"];
 };
 
 export type NewspaperFrameType =
@@ -427,6 +455,7 @@ export type NewspaperFrameObject = {
     columnSpan?: StoryColumnSpan;
     role?: StoryFrame["role"];
     priority?: StoryPriority;
+    templateStoryNumber?: StoryFrame["templateStoryNumber"];
   };
   style: Record<string, unknown>;
   containerStyle: Record<string, unknown>;
@@ -580,6 +609,23 @@ export type NewspaperDocument = {
     canvasMode: EditionCanvasMode;
     pageManagerVisible: boolean;
     languageMode?: PageLanguageMode;
+    /**
+     * cliffdemo1 Urdu edition, persisted so a reloaded page stays Urdu.
+     *
+     * Deliberately NOT a fourth PageLanguageMode: that union is branched on in
+     * 13 places with shapes that would silently treat a new member as Hindi or
+     * English. Urdu travels beside it instead.
+     */
+    urduMode?: boolean;
+    /**
+     * The Urdu layout each page was generated in, keyed by page NUMBER.
+     *
+     * Per page rather than per document because an edition is generated a page
+     * at a time; a single value would let the last generate retag every other
+     * page. A page absent from this map falls back to pickUrduLayoutId's
+     * rotation.
+     */
+    urduLayoutByPage?: Record<number, string>;
     bylineName?: string;
   } & Record<string, unknown>;
 };

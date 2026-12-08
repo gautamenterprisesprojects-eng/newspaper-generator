@@ -1,6 +1,24 @@
 import type { StoryPriority } from "@/types/editor";
 
 export type TemplateId =
+  | "CliffInsideDualSection6A"
+  | "SwadeshPlainNineA"
+  | "ShabdTodayPage1"
+  | "ShabdTodayPage8"
+  | "ShabdTodayPage7"
+  | "ShabdTodayPage6"
+  | "ShabdTodayPage5"
+  | "ShabdTodayPage4"
+  | "ShabdTodayPage3"
+  | "ShabdTodayPage2"
+  | "BhopalCityPage2"
+  | "SwadeshJyotiPage3"
+  | "SwadeshJyotiPage5"
+  | "SwadeshJyotiPage6"
+  | "SwadeshJyotiPage1"
+  | "SwadeshJyotiPage8"
+  | "SwadeshJyotiPage7"
+  | "SwadeshJyotiPage4"
   // Original (locked)
   | "FrontPage5A"
   // Indian Front Page – 6-story
@@ -191,6 +209,8 @@ export type TemplateRowRhythm = {
 };
 
 export type TemplateDefinition = {
+  /** Measured reference pages resolve their own physical frames instead of grid rows. */
+  measuredGeometry?: boolean;
   id: TemplateId;
   name: string;
   storyCount: number;
@@ -232,6 +252,8 @@ export type TemplateLayoutInput = {
   contentHeight: number;
   columnCount: number;
   gutter: number;
+  /** Optional row spacing in points; omitted keeps the existing priority-based gaps. */
+  rowGapPt?: number;
 };
 
 export type TemplateStoryFrameSlot = {

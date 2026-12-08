@@ -195,6 +195,7 @@ export const NEWSWIRE_TINT_PRESETS: NewswireTintPreset[] = [
 export type FactBoxRow = { label: string; value: string };
 
 export type NewswireStory = {
+  bulletins?: string[];
   id: string;
   language?: ArticleLanguage;
   category: NewswireCategory | string;
@@ -293,6 +294,7 @@ export type NewswireStory = {
 };
 
 export type LocalizedNewswireContent = {
+  bulletins?: string[];
   language: ArticleLanguage;
   headline: string;
   kicker: string;

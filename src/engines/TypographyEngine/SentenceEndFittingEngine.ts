@@ -49,6 +49,7 @@ export type SafetyCheckInput = {
   layout: ArticleLayout;
   pageBounds?: { x: number; y: number; width: number; height: number };
   otherStories?: { id: string; x: number; y: number; width: number; height: number }[];
+  bodyLinesAreBoxLocal?: boolean;
 };
 
 /**
@@ -63,6 +64,7 @@ export const runSafetyChecks = ({
   layout,
   pageBounds,
   otherStories = [],
+  bodyLinesAreBoxLocal = false,
 }: SafetyCheckInput): boolean => {
   // 1. Verify frame does not exceed allocated page bounds
   if (pageBounds) {
@@ -109,8 +111,8 @@ export const runSafetyChecks = ({
     const img = layout.image;
     for (const col of layout.body.columns) {
       for (const line of col.lines) {
-        const lineX = col.x + line.x;
-        const lineY = col.y + line.y;
+        const lineX = bodyLinesAreBoxLocal ? line.x : col.x + line.x;
+        const lineY = bodyLinesAreBoxLocal ? line.y : col.y + line.y;
         const textOverlapsImage =
           lineX < img.x + img.width - 1 &&
           lineX + line.width > img.x + 1 &&
@@ -193,7 +195,7 @@ export const adjustArticleSentenceEnd = ({
   }
 
   // Step 2: Locate last visible character.
-  const cutoffIndex = findCutoffIndexInFullText(visibleLines, fullText);
+  const cutoffIndex = findCutoffIndexInFullText(visibleLines, fullText, Boolean(compositionSettings.sandbox));
   if (cutoffIndex < 0) {
     return baseLayout;
   }
@@ -252,7 +254,7 @@ export const adjustArticleSentenceEnd = ({
       if (
         !vLayout.body.overflow &&
         vLayout.body.remainingLineCount < bestFitted.body.remainingLineCount &&
-        runSafetyChecks({ articleBox: box, layout: vLayout, pageBounds, otherStories })
+        runSafetyChecks({ articleBox: box, layout: vLayout, pageBounds, otherStories, bodyLinesAreBoxLocal: Boolean(compositionSettings.sandbox) })
       ) {
         bestFitted = vLayout;
         if (vLayout.body.remainingLineCount <= 0.05) {
@@ -313,7 +315,7 @@ export const adjustArticleSentenceEnd = ({
         );
 
         if (!passLayout.body.overflow) {
-          if (runSafetyChecks({ articleBox, layout: passLayout, pageBounds, otherStories })) {
+          if (runSafetyChecks({ articleBox, layout: passLayout, pageBounds, otherStories, bodyLinesAreBoxLocal: Boolean(compositionSettings.sandbox) })) {
             return performVerticalJustification(passLayout, articleBox, nextSentenceData);
           }
         }
@@ -344,7 +346,7 @@ export const adjustArticleSentenceEnd = ({
       if (
         !imgLayout.body.overflow &&
         imgLayout.body.remainingLineCount < baseLayout.body.remainingLineCount &&
-        runSafetyChecks({ articleBox, layout: imgLayout, pageBounds, otherStories })
+        runSafetyChecks({ articleBox, layout: imgLayout, pageBounds, otherStories, bodyLinesAreBoxLocal: Boolean(compositionSettings.sandbox) })
       ) {
         return performVerticalJustification(imgLayout, articleBox, articleData);
       }
@@ -373,7 +375,7 @@ export const adjustArticleSentenceEnd = ({
 
       if (
         !prevSentenceLayout.body.overflow &&
-        runSafetyChecks({ articleBox, layout: prevSentenceLayout, pageBounds, otherStories })
+        runSafetyChecks({ articleBox, layout: prevSentenceLayout, pageBounds, otherStories, bodyLinesAreBoxLocal: Boolean(compositionSettings.sandbox) })
       ) {
         return performVerticalJustification(prevSentenceLayout, articleBox, prevSentenceData);
       }

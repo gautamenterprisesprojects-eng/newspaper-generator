@@ -85,6 +85,12 @@ export type FrontHeaderTemplate = {
    */
   autoTeaserHeadline?: string;
   autoTeaserImageUrl?: string;
+  absoluteTeaserSlots?: Array<{
+    category: string;
+    headline: string;
+    imageUrl: string;
+    pageNumber: number;
+  }>;
   masthead: HeaderTextSlot;
   eyebrowLeft: HeaderTextSlot;
   eyebrowCenter: HeaderTextSlot;

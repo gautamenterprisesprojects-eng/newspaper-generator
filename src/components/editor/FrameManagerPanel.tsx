@@ -1,5 +1,7 @@
 "use client";
 
+import { loadPlannerMyNews, plannerPageNewsPlan, usesPlannerMyNews } from "@/lib/plannerMyNews";
+
 import {
   AlignCenter,
   AlignJustify,
@@ -999,6 +1001,8 @@ export function FrameManagerPanel({
   const selectedCard = allCards.find((card) => card.frameId === selectedFrameId) ?? null;
   const contextCard = contextFrameId ? allCards.find((card) => card.frameId === contextFrameId) ?? null : null;
   const activePage = document.pages.find((page) => page.id === activePageId) ?? document.pages[0] ?? null;
+  const activeNewsPlan = plannerPageNewsPlan(activePage?.pageNumber ?? 1);
+  const isMyNewsPage = usesPlannerMyNews(activeNewsPlan);
   const isActiveEditorialPage =
     (activePage?.sectionName ?? "").trim().toLowerCase() === "editorial" ||
     (activePage?.pageType ?? "").trim().toLowerCase() === "editorial";
@@ -1196,7 +1200,7 @@ export function FrameManagerPanel({
     subheadingStyle,
     headlineAlignment: newswireHeadlineAlignment,
     bodyAlignment: newswireBodyAlignment,
-    languageMode: "hindi",
+    languageMode: isMyNewsPage ? document.settings?.languageMode ?? "hindi" : "hindi",
     pageKind: isActiveEditorialPage ? "editorial" : activePage?.pageType === "front" ? "front" : "inside",
     templateId: isActiveEditorialPage ? EDITORIAL_TEMPLATE_ID : undefined,
   });
@@ -1214,7 +1218,9 @@ export function FrameManagerPanel({
     try {
       let candidates: NewswireStory[] = [];
 
-      if (isActiveEditorialPage) {
+      if (isMyNewsPage) {
+        candidates = await loadPlannerMyNews(activeNewsPlan, document.settings?.languageMode ?? "hindi");
+      } else if (isActiveEditorialPage) {
         const response = await fetch(`/api/editorial?limit=50&ts=${Date.now()}`, { cache: "no-store" });
         const payload = (await response.json().catch(() => null)) as EditorialRouteResponse | null;
 
@@ -1657,6 +1663,12 @@ export function FrameManagerPanel({
     setNewswireStatus("");
 
     try {
+      if (isMyNewsPage) {
+        const articles = (await loadPlannerMyNews(activeNewsPlan, document.settings?.languageMode ?? "hindi")).slice(0, newswireLimit);
+        onImportNewswireStories("My News", articles, buildNewswirePanelOptions());
+        setNewswireStatus(`Loaded ${articles.length} My News articles`);
+        return;
+      }
       if (isActiveEditorialPage) {
         const response = await fetch(`/api/editorial?limit=50&ts=${Date.now()}`, { cache: "no-store" });
         const payload = (await response.json().catch(() => null)) as EditorialRouteResponse | null;

@@ -1,5 +1,6 @@
 ﻿import { mkdir, writeFile } from "node:fs/promises";
 import path from "node:path";
+import { assertNmsEditionIntegrity } from "./nmsEditionIntegrity";
 import type { NmsBundleArticle, NmsBundlePayload } from "./nmsBundleTypes";
 import { CLIFFDEMO3_PAGEMINT_ID, isCliffDemo3PublisherIdentity } from "./cliffDemo3Publisher";
 import { fetchCliffDemo3PortalPublicationProfile } from "./cliffDemo3PortalPublicationProfile";
@@ -25,6 +26,7 @@ const getChromeExecutablePath = () =>
   "/usr/bin/chromium-browser";
 
 export const generateNmsRealEditorPdf = async (payload: NmsBundlePayload, articles: NmsBundleArticle[]) => {
+  assertNmsEditionIntegrity({ ...payload, articles });
   const pdfDir = getNmsGeneratedPdfDir();
   await mkdir(pdfDir, { recursive: true });
 
@@ -107,6 +109,13 @@ export const generateNmsRealEditorPdf = async (payload: NmsBundlePayload, articl
     args: ["--no-sandbox", "--disable-setuid-sandbox", "--font-render-hinting=medium", "--disable-dev-shm-usage", "--js-flags=--max-old-space-size=4096"],
   });
 
+  // page.evaluate() has no default timeout. Closing this job's browser cancels
+  // a stalled export, and the finally block awaits closure before queue advance.
+  const exportDeadline = setTimeout(() => {
+    console.error("[NMS real PDF] export deadline exceeded", { job_id: payload.job_id });
+    void browser.close().catch((error: unknown) => console.error("[NMS real PDF] timeout close failed", error));
+  }, Math.max(600000, timeoutMs * 3));
+
   try {
     const page = await browser.newPage();
     page.setDefaultTimeout(timeoutMs);
@@ -120,6 +129,11 @@ export const generateNmsRealEditorPdf = async (payload: NmsBundlePayload, articl
     page.on("requestfailed", (request) => {
       const failure = request.failure();
       console.warn("[NMS real PDF request failed]", request.url(), failure?.errorText);
+    });
+    page.on("response", (response) => {
+      if (!response.ok()) {
+        console.warn("[NMS real PDF non-2xx response]", response.status(), response.url());
+      }
     });
     await page.setViewportSize({ width: 1400, height: 1800 });
     await page.goto(exportUrl, { waitUntil: "domcontentloaded", timeout: timeoutMs });
@@ -136,7 +150,15 @@ export const generateNmsRealEditorPdf = async (payload: NmsBundlePayload, articl
     const exported = await page.evaluate(async () => {
       const exporter = (window as HeadlessWindow).__PAGEMINT_EXPORT_CURRENT_DOCUMENT_PDF;
       if (!exporter) throw new Error("PageMint editor PDF exporter is not available.");
-      return exporter();
+      const result = await exporter();
+      if (typeof result === "string") return result;
+      // Transfer a compact string, not millions of individually serialized numbers.
+      const bytes = new Uint8Array(result);
+      let binary = "";
+      for (let offset = 0; offset < bytes.length; offset += 32768) {
+        binary += String.fromCharCode(...bytes.subarray(offset, offset + 32768));
+      }
+      return btoa(binary);
     });
     const exportDebug = await page.evaluate(() => (window as HeadlessWindow).__NMS_EXPORT_DEBUG ?? null);
     const pdfBuffer = typeof exported === "string"
@@ -145,6 +167,11 @@ export const generateNmsRealEditorPdf = async (payload: NmsBundlePayload, articl
 
     if (pdfBuffer.length < 1000) {
       throw new Error("PageMint real editor export returned an empty PDF.");
+    }
+    const { PDFDocument } = await import("pdf-lib");
+    const exportedDocument = await PDFDocument.load(pdfBuffer);
+    if (exportedDocument.getPageCount() !== exportPageCount) {
+      throw new Error(`NMS export returned ${exportedDocument.getPageCount()} pages; expected ${exportPageCount}.`);
     }
 
     await writeFile(pdfPath, pdfBuffer);
@@ -176,6 +203,7 @@ export const generateNmsRealEditorPdf = async (payload: NmsBundlePayload, articl
 
     return { pdfPath, filename };
   } finally {
+    clearTimeout(exportDeadline);
     await browser.close();
   }
 };

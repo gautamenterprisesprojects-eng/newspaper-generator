@@ -20,6 +20,8 @@ export interface PageMaster {
   width: number;
   height: number;
   headerHeight: number;
+  /** Optional page-local removal of unused bottom rows in the mixed-category inside header. */
+  headerArtworkBottomRatio?: number;
   footerHeight: number;
   contentX: number;
   contentY: number;

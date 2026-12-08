@@ -2,6 +2,23 @@ import { createColumnGrid } from "@/engines/PageMaster/ColumnGridEngine";
 import { calculateRowGapDiagnostics, getEditorialRowGaps } from "@/engines/RowGap/RowGapEngine";
 import { getStoryHierarchyStyle } from "@/engines/StoryHierarchy/StoryHierarchyEngine";
 import { getTemplateDefinition } from "./TemplateRegistry";
+import { BHOPAL_PAGE2_ID, resolveBhopalPage2Layout } from "@/engines/BhopalPage2/BhopalPage2Geometry";
+import { SWADESH_PAGE3_ID, resolveSwadeshPage3Layout } from "@/engines/SwadeshPage3/SwadeshPage3Geometry";
+import { SWADESH_PAGE5_ID, resolveSwadeshPage5Layout } from "@/engines/SwadeshPage5/SwadeshPage5Geometry";
+import { SWADESH_PAGE6_ID, resolveSwadeshPage6Layout } from "@/engines/SwadeshPage6/SwadeshPage6Geometry";
+import { SWADESH_PAGE1_ID, resolveSwadeshPage1Layout } from "@/engines/SwadeshPage1/SwadeshPage1Geometry";
+import { SHABD_PAGE2_ID, resolveShabdPage2Layout } from "@/engines/ShabdPage2/ShabdPage2Geometry";
+import { SHABD_PAGE3_ID, resolveShabdPage3Layout } from "@/engines/ShabdPage3/ShabdPage3Geometry";
+import { SHABD_PAGE4_ID, resolveShabdPage4Layout } from "@/engines/ShabdPage4/ShabdPage4Geometry";
+import { SHABD_PAGE5_ID, resolveShabdPage5Layout } from "@/engines/ShabdPage5/ShabdPage5Geometry";
+import { CLIFF_DUAL_SECTION_ID, resolveCliffDualSectionLayout } from "./CliffDualSection";
+import { SHABD_PAGE6_ID, resolveShabdPage6Layout } from "@/engines/ShabdPage6/ShabdPage6Geometry";
+import { SHABD_PAGE7_ID, resolveShabdPage7Layout } from "@/engines/ShabdPage7/ShabdPage7Geometry";
+import { SHABD_PAGE8_ID, resolveShabdPage8Layout } from "@/engines/ShabdPage8/ShabdPage8Geometry";
+import { SHABD_PAGE1_ID, resolveShabdPage1Layout } from "@/engines/ShabdPage1/ShabdPage1Geometry";
+import { SWADESH_PAGE8_ID, resolveSwadeshPage8Layout } from "@/engines/SwadeshPage8/SwadeshPage8Geometry";
+import { SWADESH_PAGE7_ID, resolveSwadeshPage7Layout } from "@/engines/SwadeshPage7/SwadeshPage7Geometry";
+import { SWADESH_PAGE4_ID, resolveSwadeshPage4Layout } from "@/engines/SwadeshPage4/SwadeshPage4Geometry";
 import {
   type ArticleSizeClass,
   ARTICLE_SIZE_CLASS_CONFIG,
@@ -153,6 +170,23 @@ const applySlotVerticalAdjust = (
 };
 
 export const generateTemplateLayout = (input: TemplateLayoutInput): TemplateLayoutResult => {
+  if (input.templateId === SWADESH_PAGE4_ID) return resolveSwadeshPage4Layout(input);
+  if (input.templateId === SWADESH_PAGE3_ID) return resolveSwadeshPage3Layout(input);
+  if (input.templateId === SWADESH_PAGE5_ID) return resolveSwadeshPage5Layout(input);
+  if (input.templateId === SWADESH_PAGE6_ID) return resolveSwadeshPage6Layout(input);
+  if (input.templateId === SWADESH_PAGE1_ID) return resolveSwadeshPage1Layout(input);
+  if (input.templateId === SHABD_PAGE2_ID) return resolveShabdPage2Layout(input);
+  if (input.templateId === SHABD_PAGE3_ID) return resolveShabdPage3Layout(input);
+  if (input.templateId === SHABD_PAGE4_ID) return resolveShabdPage4Layout(input);
+  if (input.templateId === SHABD_PAGE5_ID) return resolveShabdPage5Layout(input);
+  if (input.templateId === CLIFF_DUAL_SECTION_ID) return resolveCliffDualSectionLayout(input);
+  if (input.templateId === SHABD_PAGE6_ID) return resolveShabdPage6Layout(input);
+  if (input.templateId === SHABD_PAGE7_ID) return resolveShabdPage7Layout(input);
+  if (input.templateId === SHABD_PAGE8_ID) return resolveShabdPage8Layout(input);
+  if (input.templateId === SHABD_PAGE1_ID) return resolveShabdPage1Layout(input);
+  if (input.templateId === SWADESH_PAGE8_ID) return resolveSwadeshPage8Layout(input);
+  if (input.templateId === SWADESH_PAGE7_ID) return resolveSwadeshPage7Layout(input);
+  if (input.templateId === BHOPAL_PAGE2_ID) return resolveBhopalPage2Layout(input);
   const template = getTemplateDefinition(input.templateId);
 
   if (!template) {
@@ -178,6 +212,7 @@ export const generateTemplateLayout = (input: TemplateLayoutInput): TemplateLayo
   const rowGaps = getEditorialRowGaps({
     rows: rowGapInputs,
     pageUtilizationPercent: 100,
+    gutter: input.rowGapPt,
     // No gutter override: let the row-gap engine pick priority-aware spacing
     // (its dense targets, since utilization is 100). Passing the column gutter
     // forced every row to the same 8.64pt, which read as too much air between

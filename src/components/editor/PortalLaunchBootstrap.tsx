@@ -14,8 +14,10 @@ import {
 } from "@/engines/MasterPage/YouthUpdateConfig";
 import { useYouthUpdateTeaserStore, type YouthUpdateTeaserSlot } from "@/store/youthUpdateTeaserStore";
 import { loadYouthUpdateInsideAuthorsFromPortal } from "@/store/youthUpdateInsideAuthorStore";
+import { getDraftRestoreEpoch } from "@/lib/drafts/DraftLifecycle";
 import { usePublisherEditorialAuthorStore } from "@/store/publisherEditorialAuthorStore";
 import { fetchYouthUpdateMastheadApiTeasers } from "@/lib/youthUpdateMastheadApiTeasers";
+import { getPublisherInsideHeaderHeightOverride } from "@/lib/publisherHeaderOverrides";
 
 type PortalPageSection = {
   page_number: number;
@@ -147,7 +149,6 @@ export function PortalLaunchBootstrap() {
     const activeHeaderSetId = state.document.headerSystem.activeHeaderSetId;
     const activeHeaderSet = activeHeaderSetId ? state.document.headerSystem.headerSets[activeHeaderSetId] : null;
     const profileId = activeHeaderSet?.publicationProfileId;
-
     if (profileId) {
       state.updatePublicationProfile(profileId, {
         publicationName: newspaperName || state.document.metadata.newspaperName,
@@ -160,7 +161,6 @@ export function PortalLaunchBootstrap() {
         dailyThought,
       });
     }
-
     const latest = useEditorStore.getState();
     latest.document.pages.forEach((page, index) => {
       latest.setActivePage(page.id);
@@ -348,6 +348,10 @@ export function PortalLaunchBootstrap() {
           if (insideHeaderUrl) {
             state.setHeaderBannerImage("inside", insideHeaderUrl, insideMaskColors ?? undefined);
           }
+          const insideHeaderHeightOverride = getPublisherInsideHeaderHeightOverride(publisherId);
+          if (insideHeaderHeightOverride) {
+            state.setInsideHeaderHeight(insideHeaderHeightOverride);
+          }
         }
         // One-time theme colour, seeded as the inside header's starting
         // accent colour -- fully editable afterward in HeaderManagerPanel,
@@ -395,6 +399,7 @@ export function PortalLaunchBootstrap() {
     const key = `${apiBase}|${publisherId}|${authToken}`;
     if (appliedTeaserFetchKey.current === key) return;
     appliedTeaserFetchKey.current = key;
+    const draftEpoch = getDraftRestoreEpoch();
 
     let cancelled = false;
 
@@ -425,7 +430,7 @@ export function PortalLaunchBootstrap() {
             // Youth masthead stuck on the static placeholder PNGs.
           }
         }
-        if (cancelled) return;
+        if (cancelled || getDraftRestoreEpoch() !== draftEpoch) return;
 
         const hasAnySavedTeaser = Array.from(bySlot.values()).some(
           (teaser) => teaser.headline.trim() || teaser.category_label.trim() || teaser.image_url.trim(),
@@ -435,7 +440,7 @@ export function PortalLaunchBootstrap() {
           return Boolean(saved?.headline.trim() && saved?.category_label.trim() && saved?.image_url.trim());
         });
         const apiSlots = hasCompleteSavedTeasers ? null : await loadApiSlots();
-        if (cancelled) return;
+        if (cancelled || getDraftRestoreEpoch() !== draftEpoch) return;
 
         const slots = [1, 2, 3, 4].map((slotIndex): YouthUpdateTeaserSlot => {
           const saved = bySlot.get(slotIndex);

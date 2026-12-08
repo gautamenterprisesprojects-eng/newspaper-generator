@@ -1,11 +1,21 @@
-﻿"use client";
+"use client";
+import { loadPlannerMyNews, plannerPageNewsPlan, plannerNewsSource, usesPlannerMyNews, type PlannerNewsSource } from "@/lib/plannerMyNews";
+import {traceShape} from "@/lib/sandbox/shapeGeometry";
 
+import { ReferenceEditingPanel } from "./ReferenceEditingPanel";
+import { TextFormattingPanel, type FormattingTarget } from "./TextFormattingPanel";
+import { getReferenceMainContent, getReferenceObjectBlock, getReferenceTextEdit, isReferenceTextObject, withReferenceObject, getReferenceTextContent, isReferenceTemplate, referenceImageKey, referenceTextBlocks, referenceTextIndex, replaceReferencePlainText, withReferenceImage, withReferenceText } from "@/engines/ReferenceEditing/ReferenceEditingModel";
+import { drawReferenceImageOverrides } from "@/engines/ReferenceEditing/ReferenceEditingPainter";
+import { ReferenceImageOverrides } from "./ReferenceImageOverrides";
 import { GenerationWizardModal } from "./GenerationWizardModal";
 import type { WizardTab } from "./GenerationWizardModal";
 import { EditorGuidedTour, EditorTourControls } from "./EditorGuidedTour";
 
-import { Activity, AlignCenter, AlignJustify, AlignLeft, AlignRight, Eye, EyeOff, Minus, Plus, SquarePlus, X } from "lucide-react";
+import { Activity, AlignCenter, AlignJustify, AlignLeft, AlignRight, Eye, EyeOff, Minus, Plus, SquarePlus, Type, X } from "lucide-react";
 import { Profiler, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { DraftControls } from "./DraftControls";
+import OpenGeneratedPageInSandbox from "./OpenGeneratedPageInSandbox";
+import { hasDraftTeaserForStories, isDraftRestoredRender, notifyDraftTeaser, observeDraftChanges, registerDraftTeaser, useDraftSession } from "@/lib/drafts/DraftSession";
 import { Group, Layer, Line, Rect, Stage } from "react-konva";
 import type Konva from "konva";
 import { PDFDocument } from "pdf-lib";
@@ -13,6 +23,8 @@ import { AdvertisementManagerPanel } from "@/components/editor/AdvertisementMana
 import { ArticleInspectorPanel } from "@/components/editor/ArticleInspectorPanel";
 import { AssetManagerPanel } from "@/components/editor/AssetManagerPanel";
 import { HeaderManagerPanel } from "@/components/editor/HeaderManagerPanel";
+import {flushInlineCopy} from "@/lib/editor/flushInline";
+import {inlineArticleChange} from "@/lib/editor/inlineArticleEdit";
 import { InlineObjectTextEditor } from "@/components/editor/InlineObjectTextEditor";
 import { PagePreviewOverlay } from "@/components/editor/PagePreviewOverlay";
 import { ObjectFloatingToolbar } from "@/components/editor/ObjectFloatingToolbar";
@@ -55,6 +67,7 @@ import {
   WorkspaceToolbar,
 } from "@/components/editor/workspace/WorkspacePanels";
 import { getPageSeparatorRuleStyle } from "@/engines/EditorialStyle/EditorialStyleEngine";
+import { computeImageDrawRect, type ImageCropTransform } from "@/engines/ImagePlacement/computeImageDrawRect";
 import {
   composeStoriesIncrementally,
   type IncrementalStoryLayout,
@@ -115,6 +128,12 @@ import {
   type RashifalRecord,
 } from "@/lib/editorialNewswire";
 import { buildHeaderPrintModel, resolveHeaderReservedContentBounds, resolvePageHeader, type HeaderPrintTextOperation } from "@/engines/HeaderSystem";
+import { CLIFF_DUAL_SECTION_ID, CLIFF_DUAL_SECTION_MASTER, assignCliffSectionArticles, validateCliffSectionCategories, getCliffDualSectionBounds, reflowCliffDualSectionHeader } from "@/engines/TemplateLayout/CliffDualSection";
+import { getCliffDualHeaderBottomRatio, measureCliffDualHeaderInk } from "@/engines/HeaderSystem/CliffDualHeader";
+import { getHeaderBannerSource } from "@/engines/HeaderSystem/HeaderGeometry";
+import { isLiveHeaderSvgUrl, resolveInsideHeaderSvgSource } from "@/engines/HeaderSystem/HeaderSvgTemplate";
+import { SWADESH_PLAIN_NINE_ID, SWADESH_PLAIN_NINE_MASTER, SWADESH_PLAIN_NINE_BOUNDS, reflowSwadeshPlainNineHeader } from "@/engines/TemplateLayout/SwadeshPlainNine";
+import { updateDocumentPageFromStoryFrames } from "@/engines/DocumentEngine/DocumentEngine";
 import {
   NEWSWIRE_CATEGORIES,
   NEWSWIRE_SUBHEADING_PRESETS,
@@ -132,6 +151,23 @@ import {
 } from "@/lib/newswire";
 import { computeEvenCategoryTargets, computeWeightedCategoryTargets, shuffleNewswireStories } from "@/lib/newswireCategoryMix";
 import {
+  getAbsoluteTeaserCandidatePages,
+  isAbsolutePublisherSession,
+  toAbsoluteFrontTeaserSlot,
+  type AbsoluteFrontTeaserSlot,
+} from "@/lib/absolutePublisher";
+import {
+  SECTION_CATEGORY_KEYWORDS,
+  getFrontTeaserCandidatePages,
+  inferCategoryFromSectionLabel,
+} from "@/lib/frontTeaserTargets";
+import {
+  SKYBOX_TEASER_SLOT_COUNT,
+  SKYBOX_TEMPLATE_ID,
+  buildTeaserPageByArticleId,
+  planSkyboxTeasers,
+} from "@/lib/skyboxTeaserPlan";
+import {
   CLIFFDEMO3_NMS_CATEGORY,
   isCliffDemo3PortalSession,
   isCliffDemo3PublisherSession,
@@ -146,7 +182,14 @@ import {
   readPortalIssueArticleSession,
   saveIssueUsedArticles,
 } from "@/lib/portalIssueArticleUsage";
+import { getPublisherInsideHeaderHeightOverride } from "@/lib/publisherHeaderOverrides";
 import { WIZARD_LAYOUT_DESIGNS, type NewswireImportOptions } from "./GenerationWizardModal";
+import { UrduStoryLayer } from "@/engines/Urdu/UrduStoryLayer";
+import { drawUrduPage } from "@/engines/Urdu/drawUrduPage";
+import { loadUrduImage, waitForUrduFonts } from "@/engines/Urdu/UrduAssets";
+import { buildUrduPagePdf, encodeUrduPrintCanvas } from "@/engines/Urdu/UrduPdf";
+import { pickUrduLayoutId, urduEditionSeed } from "@/engines/Urdu/UrduLayouts";
+import { isUrduPipelineAvailable } from "@/lib/nms/cliffDemo1UrduPublisher";
 import { COMPACT_ZOOM_LIMITS, loadStoriesForPage, useEditorStore, ZOOM_LIMITS } from "@/store/editorStore";
 import type { WorkspaceCommand, WorkspacePanelId } from "@/engines/WorkspaceManager/WorkspaceManagerTypes";
 import { activateDockPanel, toggleDockCollapsed } from "@/engines/WorkspaceManager/WorkspaceManagerEngine";
@@ -169,6 +212,8 @@ import type { AssetImportDescriptor } from "@/engines/AssetManager/AssetManagerT
 import type { RichTextContent, RichTextStyle } from "@/types/RichText";
 import { DEFAULT_PAGE_MASTER } from "@/types/page";
 import { getPressColourBar } from "@/engines/MasterPage/PressColourBarGeometry";
+import { getCliffDemo2PrintLineGeometry, isCliffDemo2PrintLineSessionPage } from "@/engines/MasterPage/CliffDemo2PrintLineGeometry";
+import { CLIFFDEMO2_PRINT_LINE_IMAGE_SOURCE } from "@/lib/cliffDemo2PrintLineArtwork";
 import {
   getYouthUpdateMastheadGeometry,
   YOUTH_UPDATE_COLORS,
@@ -219,6 +264,57 @@ import {
 import { EDITORIAL_COLOURS, EDITORIAL_RAIL } from "@/engines/MasterPage/EditorialPageStyle";
 import { GRID_SIZE, snapValue } from "@/utils/grid";
 import { NEWSPAPER_PAGE, POINTS_PER_INCH, RULER_SIZE } from "@/utils/page";
+import { BHOPAL_PAGE2_MASTER, isBhopalPage2 } from "@/engines/BhopalPage2/BhopalPage2Geometry";
+import { drawBhopalPageChrome, loadBhopalArtwork } from "@/engines/BhopalPage2/BhopalPage2Artwork";
+import { drawBhopalArticle } from "@/engines/BhopalPage2/drawBhopalArticle";
+import { sortSandboxLayers } from "@/lib/sandbox/runtime";
+import { SWADESH_PAGE3_MASTER, isSwadeshPage3 } from "@/engines/SwadeshPage3/SwadeshPage3Geometry";
+import { drawSwadeshPage3Chrome, loadSwadeshPage3Artwork } from "@/engines/SwadeshPage3/SwadeshPage3Artwork";
+import { drawSwadeshPage3Article } from "@/engines/SwadeshPage3/drawSwadeshPage3Article";
+import { SWADESH_PAGE5_MASTER, isSwadeshPage5 } from "@/engines/SwadeshPage5/SwadeshPage5Geometry";
+import { drawSwadeshPage5Chrome, loadSwadeshPage5Artwork } from "@/engines/SwadeshPage5/SwadeshPage5Artwork";
+import { drawSwadeshPage5Article } from "@/engines/SwadeshPage5/drawSwadeshPage5Article";
+import { SWADESH_PAGE6_MASTER, isSwadeshPage6 } from "@/engines/SwadeshPage6/SwadeshPage6Geometry";
+import { drawSwadeshPage6Chrome, loadSwadeshPage6Artwork } from "@/engines/SwadeshPage6/SwadeshPage6Artwork";
+import { drawSwadeshPage6Article } from "@/engines/SwadeshPage6/drawSwadeshPage6Article";
+import { SWADESH_PAGE1_MASTER, isSwadeshPage1 } from "@/engines/SwadeshPage1/SwadeshPage1Geometry";
+import { SHABD_PAGE2_MASTER, isShabdPage2 } from "@/engines/ShabdPage2/ShabdPage2Geometry";
+import { drawShabdPage2Chrome, loadShabdPage2Artwork } from "@/engines/ShabdPage2/ShabdPage2Artwork";
+import { drawShabdPage2Article } from "@/engines/ShabdPage2/drawShabdPage2Article";
+import { SHABD_PAGE3_MASTER, isShabdPage3 } from "@/engines/ShabdPage3/ShabdPage3Geometry";
+import { drawShabdPage3Chrome, loadShabdPage3Artwork } from "@/engines/ShabdPage3/ShabdPage3Artwork";
+import { drawShabdPage3Article } from "@/engines/ShabdPage3/drawShabdPage3Article";
+import { SHABD_PAGE4_MASTER, isShabdPage4 } from "@/engines/ShabdPage4/ShabdPage4Geometry";
+import { drawShabdPage4Chrome, loadShabdPage4Artwork } from "@/engines/ShabdPage4/ShabdPage4Artwork";
+import { drawShabdPage4Article } from "@/engines/ShabdPage4/drawShabdPage4Article";
+import { SHABD_PAGE5_MASTER, isShabdPage5 } from "@/engines/ShabdPage5/ShabdPage5Geometry";
+import { drawShabdPage5Chrome, loadShabdPage5Artwork } from "@/engines/ShabdPage5/ShabdPage5Artwork";
+import { drawShabdPage5Article } from "@/engines/ShabdPage5/drawShabdPage5Article";
+import { SHABD_PAGE6_MASTER, isShabdPage6 } from "@/engines/ShabdPage6/ShabdPage6Geometry";
+import { drawShabdPage6Chrome, loadShabdPage6Artwork } from "@/engines/ShabdPage6/ShabdPage6Artwork";
+import { drawShabdPage6Article } from "@/engines/ShabdPage6/drawShabdPage6Article";
+import { SHABD_PAGE7_MASTER, isShabdPage7 } from "@/engines/ShabdPage7/ShabdPage7Geometry";
+import { drawShabdPage7Chrome, loadShabdPage7Artwork } from "@/engines/ShabdPage7/ShabdPage7Artwork";
+import { drawShabdPage7Article } from "@/engines/ShabdPage7/drawShabdPage7Article";
+import { SHABD_PAGE8_MASTER, isShabdPage8 } from "@/engines/ShabdPage8/ShabdPage8Geometry";
+import { drawShabdPage8Chrome, loadShabdPage8Artwork } from "@/engines/ShabdPage8/ShabdPage8Artwork";
+import { drawShabdPage8Article } from "@/engines/ShabdPage8/drawShabdPage8Article";
+import { SHABD_PAGE1_MASTER, isShabdPage1 } from "@/engines/ShabdPage1/ShabdPage1Geometry";
+import { drawShabdPage1Chrome, loadShabdPage1Artwork } from "@/engines/ShabdPage1/ShabdPage1Artwork";
+import { drawShabdPage1Article } from "@/engines/ShabdPage1/drawShabdPage1Article";
+import { SWADESH_PAGE8_MASTER, isSwadeshPage8 } from "@/engines/SwadeshPage8/SwadeshPage8Geometry";
+import { SWADESH_PAGE7_MASTER, isSwadeshPage7 } from "@/engines/SwadeshPage7/SwadeshPage7Geometry";
+import { drawSwadeshPage1Chrome, loadSwadeshPage1Artwork } from "@/engines/SwadeshPage1/SwadeshPage1Artwork";
+import { drawSwadeshPage8Chrome, loadSwadeshPage8Artwork } from "@/engines/SwadeshPage8/SwadeshPage8Artwork";
+import { drawSwadeshPage7Chrome, loadSwadeshPage7Artwork } from "@/engines/SwadeshPage7/SwadeshPage7Artwork";
+import { drawSwadeshPage1Article } from "@/engines/SwadeshPage1/drawSwadeshPage1Article";
+import { drawReferencePublisherFallback, getReferencePublisherHeaderPlacement } from "@/engines/HeaderSystem/ReferencePublisherHeader";
+import { drawSwadeshPage8Article } from "@/engines/SwadeshPage8/drawSwadeshPage8Article";
+import { drawSwadeshPage7Article } from "@/engines/SwadeshPage7/drawSwadeshPage7Article";
+import { SWADESH_PAGE4_ID, SWADESH_PAGE4_MASTER, isSwadeshPage4 } from "@/engines/SwadeshPage4/SwadeshPage4Geometry";
+import { drawSwadeshPage4Chrome, loadSwadeshPage4Artwork } from "@/engines/SwadeshPage4/SwadeshPage4Artwork";
+import { drawSwadeshPage4Article } from "@/engines/SwadeshPage4/drawSwadeshPage4Article";
+import { loadPage4Horoscope } from "@/engines/SwadeshPage4/SwadeshPage4Rail";
 import { saveBytes, type SaveOutcome } from "@/utils/saveFile";
 import { startVisualViewportVars } from "@/utils/visualViewportVars";
 
@@ -555,6 +651,15 @@ const getPortalLaunchParam = (name: string) => {
 
 const shouldChargeSinglePageOnExport = () => getPortalLaunchParam("chargeOnExport") === "single";
 
+/**
+ * The language this launch generates in. The dashboard's "सभी पेज बनाएं"
+ * sends it per run; everything else (single-page launches, and any launch
+ * predating those buttons) omits it and keeps the original Hindi default,
+ * so no existing flow changes behaviour.
+ */
+const getLaunchLanguageMode = (): PageLanguageMode =>
+  getPortalLaunchParam("language") === "english" ? "english" : "hindi";
+
 // ─── Portal batch mode: auto-fill every page, unattended ──────────────────────
 // mode=batch is launched inside a hidden iframe by the portal dashboard's
 // "generate all pages" button. It never shows the wizard UI — it drives the
@@ -563,12 +668,30 @@ const shouldChargeSinglePageOnExport = () => getPortalLaunchParam("chargeOnExpor
 // the manual wizard/export flow already uses, one page at a time, reporting
 // progress to the parent window via postMessage.
 
-type BatchPlannedPage = { page_number: number; category: string; categories: string[]; section: string; header_type: string };
-type PortalPagePlan = {
+type BatchPlannedPage = PlannerNewsSource & { page_number: number; category: string; categories: string[]; section: string; header_type: string; layout?: string };
+type PortalPagePlan = PlannerNewsSource & {
   page_number: number;
   section: string;
   header_type?: string;
   category?: string;
+  categories?: string[];
+};
+
+/**
+ * The portal may name a wizard design per page. It is honoured only when
+ * it is a template this build actually has AND it suits the page kind (a
+ * front design on an inside page would reserve a masthead band that is
+ * not there). Anything else returns null and the caller keeps its own
+ * pick, so a stale or mistyped id degrades to current behaviour rather
+ * than producing a broken page.
+ */
+const resolveChosenBatchTemplate = (layout: string | undefined, isFront: boolean): TemplateId | null => {
+  const id = String(layout || "").trim();
+  if (!id || !(id in TEMPLATE_REGISTRY)) {
+    return null;
+  }
+  const templateId = id as TemplateId;
+  return FRONT_PAGE_TEMPLATE_IDS.includes(templateId) === isFront ? templateId : null;
 };
 
 const parseBatchPlannedPages = (value: string): BatchPlannedPage[] => {
@@ -578,6 +701,7 @@ const parseBatchPlannedPages = (value: string): BatchPlannedPage[] => {
     if (!Array.isArray(parsed)) return [];
     return parsed
       .map((item) => ({
+        ...plannerNewsSource(item),
         page_number: Number(item?.page_number),
         category: String(item?.category || "").trim(),
         categories: Array.isArray(item?.categories)
@@ -585,6 +709,11 @@ const parseBatchPlannedPages = (value: string): BatchPlannedPage[] => {
           : [],
         section: String(item?.section || "").trim(),
         header_type: String(item?.header_type || "").trim(),
+        // Per-page wizard design chosen in the portal's Settings. Empty
+        // (and absent, which is every publisher who has not set one and
+        // every launch predating the picker) means "generator picks",
+        // which is exactly what this path did before.
+        layout: String(item?.layout || "").trim(),
       }))
       .filter((item) => Number.isFinite(item.page_number) && item.page_number > 0);
   } catch {
@@ -609,10 +738,14 @@ const parsePortalPagePlan = (value: string): PortalPagePlan[] => {
     if (!Array.isArray(parsed)) return [];
     return parsed
       .map((item) => ({
+        ...plannerNewsSource(item),
         page_number: Number(item?.page_number),
         section: String(item?.section || "").trim(),
         header_type: String(item?.header_type || "").trim(),
         category: String(item?.category || "").trim(),
+        categories: Array.isArray(item?.categories)
+          ? item.categories.map((c: unknown) => String(c).trim()).filter(Boolean)
+          : [],
       }))
       .filter((item) => Number.isFinite(item.page_number) && item.page_number > 0);
   } catch {
@@ -657,25 +790,31 @@ const BATCH_FRONT_PAGE_TEMPLATE_IDS = FRONT_PAGE_TEMPLATE_IDS.filter(
  * caller falls through to the existing "Madhya Pradesh" local-news
  * default, same as before this existed.
  */
-const inferCategoryFromSection = (section: string): NewswireCategory | null => {
-  const normalized = section.trim().toLowerCase();
-  if (!normalized) return null;
+const inferCategoryFromSection = (section: string): NewswireCategory | null =>
+  inferCategoryFromSectionLabel(section, SECTION_CATEGORY_KEYWORDS as Array<[RegExp, NewswireCategory]>);
 
-  const keywordMap: Array<[RegExp, NewswireCategory]> = [
-    [/sport|खेल/, "Sports"],
-    [/business|commerce|market|trade|finance|व्यापार|वाणिज्य/, "Business"],
-    [/entertainment|culture|cinema|film|bollywood|मनोरंजन/, "Entertainment"],
-    [/international|world|foreign|विश्व|अंतरराष्ट्रीय/, "International"],
-    [/health|medical|wellness|स्वास्थ्य/, "Health"],
-    [/nation|national|राष्ट्रीय/, "National"],
-  ];
+const buildCategoryPageNumberMap = (
+  plannedPages: Array<Pick<BatchPlannedPage, "page_number" | "category" | "categories" | "section" | "header_type">>,
+): Record<string, number> => {
+  const result: Record<string, number> = {};
 
-  for (const [pattern, category] of keywordMap) {
-    if (pattern.test(normalized)) {
-      return category;
+  for (const planned of plannedPages) {
+    if (planned.page_number <= 1 || isEditorialPlannedPage(planned)) {
+      continue;
+    }
+
+    const categories = [
+      ...(planned.categories ?? []),
+      planned.category,
+      inferCategoryFromSection(planned.section) ?? "",
+    ].filter((category): category is string => Boolean(category && isNewswireCategory(category)));
+
+    for (const category of categories) {
+      result[category] ??= planned.page_number;
     }
   }
-  return null;
+
+  return result;
 };
 
 const getPortalOrigin = () => {
@@ -750,6 +889,14 @@ const normalizeHeadlineKey = (headline: string) => headline.trim().toLowerCase()
  */
 const isArticleUsed = (article: NewswireStory, usedIds: Set<string>, usedHeadlines: Set<string>) =>
   usedIds.has(article.id) || usedHeadlines.has(normalizeHeadlineKey(article.headline));
+
+const hasUsableTeaserImage = (article: NewswireStory): boolean => {
+  const imageUrl = String(article.imageUrl || "").trim();
+  return Boolean(
+    article.headline.trim() &&
+    (imageUrl.startsWith("https://") || imageUrl.startsWith("http://") || imageUrl.startsWith("data:image/")),
+  );
+};
 
 /**
  * When a page's own assigned category doesn't have enough fresh, unused live
@@ -1001,7 +1148,7 @@ const fetchEditorialStoriesForPage = async (excludeIds?: Set<string>): Promise<N
 // interactive wizard's own picker is unaffected, since it reads
 // WIZARD_LAYOUT_DESIGNS directly rather than through these two pools.
 const ADVANCED_INSIDE_TEMPLATE_IDS: TemplateId[] = WIZARD_LAYOUT_DESIGNS.filter(
-  (design) => design.category === "advanced" && getTemplateColumnCount(design.id, 6) === 6,
+  (design) => design.category === "advanced" && design.id !== CLIFF_DUAL_SECTION_ID && getTemplateColumnCount(design.id, 6) === 6,
 ).map((design) => design.id);
 const BASIC_INSIDE_TEMPLATE_IDS: TemplateId[] = WIZARD_LAYOUT_DESIGNS.filter(
   (design) => design.category === "basic" && getTemplateColumnCount(design.id, 6) === 6,
@@ -1296,14 +1443,14 @@ const getWorkspaceRect = (viewport: Viewport, _hasInspector: boolean) => {
  * right on a laptop and far too large on a phone -- the page ran off the
  * bottom on first paint.
  */
-const getFitZoom = (viewport: Viewport) => {
+const getFitZoom = (viewport: Viewport, sheet = NEWSPAPER_PAGE) => {
   // getWorkspaceRect ignores its hasInspector argument, so the fit does not
   // depend on whether a story is selected.
   const workspace = getWorkspaceRect(viewport, false);
   const availableHeight = Math.max(1, workspace.height - RULER_SIZE);
 
   return clampZoom(
-    Math.min(workspace.width / NEWSPAPER_PAGE.width, availableHeight / NEWSPAPER_PAGE.height),
+    Math.min(workspace.width / sheet.width, availableHeight / sheet.height),
     viewport,
   );
 };
@@ -1313,8 +1460,9 @@ const getPageOrigin = (
   zoom: number,
   hasInspector: boolean,
   pagePanOffset: { x: number; y: number },
+  sheetWidth = NEWSPAPER_PAGE.width,
 ) => {
-  const scaledPageWidth = NEWSPAPER_PAGE.width * zoom;
+  const scaledPageWidth = sheetWidth * zoom;
   const workspace = getWorkspaceRect(viewport, hasInspector);
   const centeredX = workspace.left + (workspace.width - scaledPageWidth) / 2;
   const topY = workspace.top + RULER_SIZE;
@@ -1374,8 +1522,10 @@ const SEPARATOR_RULE_PADDING = 5;
 const NARROW_COLUMN_WIDTH_RATIO = 0.22;
 
 const getEditorialSeparatorLines = (
-  storyLayouts: { story: { x: number; y: number; width: number; height: number }; layout: ArticleLayout }[],
+  storyLayouts: { story: Pick<StoryFrame, "x" | "y" | "width" | "height"> &
+    Partial<Pick<StoryFrame, "templateStoryNumber" | "compositionSettings" | "columnStart" | "columnSpan">>; layout: ArticleLayout }[],
   pageContentWidth: number,
+  isInsidePage = false,
 ) => {
   const stories = storyLayouts.map(({ story }) => story);
   const vertical: { points: number[] }[] = [];
@@ -1387,7 +1537,7 @@ const getEditorialSeparatorLines = (
   // its midpoint calculation spanned clean across the middle box and landed
   // the line INSIDE it, reading as a stray vertical division line inside a
   // single article box instead of between two actual neighbours.
-  const rows: { x: number; y: number; width: number; height: number }[][] = [];
+  const rows: (typeof stories)[] = [];
   for (const story of stories) {
     const row = rows.find(
       (candidate) =>
@@ -1427,6 +1577,22 @@ const getEditorialSeparatorLines = (
     }
   }
 
+  // Restored document placements retain the column geometry but not the
+  // template id or slot number. Match all eight slots before suppressing
+  // this one rail divider, so reopening a page behaves like a fresh import.
+  const orderedRows = [...rows].sort((a, b) => a[0].y - b[0].y)
+    .map((row) => [...row].sort((a, b) => a.x - b.x));
+  const expectedRows = [[[1, 4], [5, 2]], [[1, 2], [3, 3], [6, 1]], [[1, 3], [4, 2], [6, 1]]];
+  const isRestoredIndianFront8B = isInsidePage && stories.length === 8 &&
+    stories.every((story) => !story.compositionSettings?.editorialTemplateId) &&
+    orderedRows.length === expectedRows.length && expectedRows.every((expected, rowIndex) => {
+      const row = orderedRows[rowIndex];
+      return row.length === expected.length && expected.every(([start, span], index) =>
+        row[index].columnStart === start && row[index].columnSpan === span);
+    });
+  const restoredRailUpper = isRestoredIndianFront8B ? orderedRows[1][2] : undefined;
+  const restoredRailLower = isRestoredIndianFront8B ? orderedRows[2][2] : undefined;
+
   // A short, centred (70% width) rule between two 1-column boxes stacked
   // directly on top of each other in the same column lane — and ONLY that
   // case. Grouping by exact x/width match (rounded) naturally excludes a
@@ -1436,7 +1602,7 @@ const getEditorialSeparatorLines = (
   const narrowDividers: { points: number[] }[] = [];
   const isNarrowColumnStory = (story: { width: number }) =>
     pageContentWidth > 0 && story.width / pageContentWidth < NARROW_COLUMN_WIDTH_RATIO;
-  const lanes = new Map<string, { x: number; y: number; width: number; height: number }[]>();
+  const lanes = new Map<string, (typeof stories)[number][]>();
 
   for (const story of stories) {
     if (!isNarrowColumnStory(story)) {
@@ -1455,6 +1621,13 @@ const getEditorialSeparatorLines = (
     for (let index = 0; index < stacked.length - 1; index += 1) {
       const upper = stacked[index];
       const lower = stacked[index + 1];
+      const settings = upper.compositionSettings;
+      // Indian Front 8B's inside-page rail needs no extra rule below box 5.
+      if ((upper === restoredRailUpper && lower === restoredRailLower) ||
+          (upper.templateStoryNumber === 5 && settings?.editorialTemplateId === "IndianFront8B" &&
+          settings.insidePageStyle && !settings.frontPageStyle && !settings.editorialPageStyle)) {
+        continue;
+      }
       const gapTop = upper.y + upper.height;
       const gapBottom = lower.y;
 
@@ -1471,6 +1644,131 @@ const getEditorialSeparatorLines = (
 
   return [...vertical, ...narrowDividers];
 };
+
+const INSIDE_ARTICLE_BORDER_STYLE = { stroke: "#000000", strokeWidth: 1 } as const;
+
+const getInsideJoinedBottomBorders = (
+  storyLayouts: Parameters<typeof getEditorialSeparatorLines>[0],
+  isInsidePage: boolean,
+): { points: number[] }[] => {
+  if (!isInsidePage) return [];
+  const stories = storyLayouts.map(({ story }) => story);
+  let pair = stories.filter((story) => {
+    const settings = story.compositionSettings;
+    return (story.templateStoryNumber === 3 || story.templateStoryNumber === 4) &&
+      (settings?.editorialTemplateId === "IndianFront8B" || settings?.editorialTemplateId === "IndianMixed7A") &&
+      Boolean(settings.insidePageStyle) &&
+      !settings.frontPageStyle && !settings.editorialPageStyle;
+  });
+  // Saved placements can lose template metadata. Require the whole template
+  // shape before treating its middle row as boxes 3 and 4.
+  if (pair.length !== 2) {
+    if ((stories.length !== 7 && stories.length !== 8) || stories.some((story) =>
+      story.compositionSettings?.editorialTemplateId || story.compositionSettings?.frontPageStyle ||
+      story.compositionSettings?.editorialPageStyle)) return [];
+    const rows: (typeof stories)[] = [];
+    for (const story of stories) {
+      const row = rows.find((candidate) => Math.abs(candidate[0].y - story.y) < 1 &&
+        Math.abs(candidate[0].height - story.height) < 1);
+      if (row) row.push(story); else rows.push([story]);
+    }
+    const ordered = rows.sort((a, b) => a[0].y - b[0].y)
+      .map((row) => [...row].sort((a, b) => a.x - b.x));
+    const expected = stories.length === 7
+      ? [[[1, 4], [5, 2]], [[1, 3], [4, 1], [5, 2]], [[1, 2], [3, 4]]]
+      : [[[1, 4], [5, 2]], [[1, 2], [3, 3], [6, 1]], [[1, 3], [4, 2], [6, 1]]];
+    if (ordered.length !== expected.length || !expected.every((slots, rowIndex) =>
+      ordered[rowIndex].length === slots.length && slots.every(([start, span], index) =>
+        ordered[rowIndex][index].columnStart === start && ordered[rowIndex][index].columnSpan === span))) return [];
+    pair = ordered[1].slice(0, 2);
+  }
+  const [left, right] = [...pair].sort((a, b) => a.x - b.x);
+  const bottom = left.y + left.height;
+  if (Math.abs(left.y - right.y) >= 1 || Math.abs(bottom - right.y - right.height) >= 1 ||
+      left.x + left.width > right.x + 1) return [];
+  // One path spans both boxes and their gutter, at the actual bottom edge.
+  return [{ points: [left.x, bottom, right.x + right.width, bottom] }];
+};
+
+const getIndianBalance6ATopBorders = (
+  storyLayouts: Parameters<typeof getEditorialSeparatorLines>[0],
+  isInsidePage: boolean,
+): { points: number[] }[] => {
+  if (!isInsidePage) return [];
+  const stories = storyLayouts.map(({ story }) => story);
+  const matches = stories.filter((story) => {
+    const settings = story.compositionSettings;
+    return story.templateStoryNumber === 6 && settings?.editorialTemplateId === "IndianBalance6A" &&
+      Boolean(settings.insidePageStyle) && !settings.frontPageStyle && !settings.editorialPageStyle;
+  });
+  let target = matches.length === 1 ? matches[0] : undefined;
+  if (!target) {
+    // Restored pages can omit slot/template metadata. Match every slot before
+    // adding this border to the final row's four-column article.
+    if (stories.length !== 6 || stories.some((story) =>
+      story.compositionSettings?.editorialTemplateId || story.compositionSettings?.frontPageStyle ||
+      story.compositionSettings?.editorialPageStyle)) return [];
+    const rows: (typeof stories)[] = [];
+    for (const story of stories) {
+      const row = rows.find((candidate) => Math.abs(candidate[0].y - story.y) < 1 &&
+        Math.abs(candidate[0].height - story.height) < 1);
+      if (row) row.push(story); else rows.push([story]);
+    }
+    const ordered = rows.sort((a, b) => a[0].y - b[0].y)
+      .map((row) => [...row].sort((a, b) => a.x - b.x));
+    const expected = [[[1, 4], [5, 2]], [[1, 3], [4, 3]], [[1, 2], [3, 4]]];
+    if (ordered.length !== expected.length || !expected.every((slots, rowIndex) =>
+      ordered[rowIndex].length === slots.length && slots.every(([start, span], index) =>
+        ordered[rowIndex][index].columnStart === start && ordered[rowIndex][index].columnSpan === span))) return [];
+    target = ordered[2][1];
+  }
+  return [{ points: [target.x, target.y, target.x + target.width, target.y] }];
+};
+
+const getIndianFront7BBox4BottomBorders = (
+  storyLayouts: Parameters<typeof getEditorialSeparatorLines>[0],
+  isInsidePage: boolean,
+): { points: number[] }[] => {
+  if (!isInsidePage) return [];
+  const stories = storyLayouts.map(({ story }) => story);
+  const matches = stories.filter((story) => {
+    const settings = story.compositionSettings;
+    return story.templateStoryNumber === 4 && settings?.editorialTemplateId === "IndianFront7B" &&
+      Boolean(settings.insidePageStyle) && !settings.frontPageStyle && !settings.editorialPageStyle;
+  });
+  let target = matches.length === 1 ? matches[0] : undefined;
+  if (!target) {
+    // Restored pages can omit template metadata. Require the entire 7B grid
+    // before adding the bottom border to its middle article in the middle row.
+    if (stories.length !== 7 || stories.some((story) =>
+      story.compositionSettings?.editorialTemplateId || story.compositionSettings?.frontPageStyle ||
+      story.compositionSettings?.editorialPageStyle)) return [];
+    const rows: (typeof stories)[] = [];
+    for (const story of stories) {
+      const row = rows.find((candidate) => Math.abs(candidate[0].y - story.y) < 1 &&
+        Math.abs(candidate[0].height - story.height) < 1);
+      if (row) row.push(story); else rows.push([story]);
+    }
+    const ordered = rows.sort((a, b) => a[0].y - b[0].y)
+      .map((row) => [...row].sort((a, b) => a.x - b.x));
+    const expected = [[[1, 3], [4, 3]], [[1, 2], [3, 2], [5, 2]], [[1, 3], [4, 3]]];
+    if (ordered.length !== expected.length || !expected.every((slots, rowIndex) =>
+      ordered[rowIndex].length === slots.length && slots.every(([start, span], index) =>
+        ordered[rowIndex][index].columnStart === start && ordered[rowIndex][index].columnSpan === span))) return [];
+    target = ordered[1][1];
+  }
+  const bottom = target.y + target.height;
+  return [{ points: [target.x, bottom, target.x + target.width, bottom] }];
+};
+
+const getInsideArticleBorders = (
+  storyLayouts: Parameters<typeof getEditorialSeparatorLines>[0],
+  isInsidePage: boolean,
+) => [
+  ...getInsideJoinedBottomBorders(storyLayouts, isInsidePage),
+  ...getIndianBalance6ATopBorders(storyLayouts, isInsidePage),
+  ...getIndianFront7BBox4BottomBorders(storyLayouts, isInsidePage),
+];
 
 /**
  * Edges of stories that draw their own outline (tinted boxes, narrow-column
@@ -1671,9 +1969,11 @@ export function EditorCanvas() {
     konvaNodes: emptyKonvaNodeProfile,
   });
   const [inlineEditSession, setInlineEditSession] = useState<InlineEditSession | null>(null);
+  const [referenceInspectorOpen, setReferenceInspectorOpen] = useState(false);
+  const [textFormattingOpen, setTextFormattingOpen] = useState(false);
   const [copiedObjectStyle, setCopiedObjectStyle] = useState<CopiedObjectStyle | null>(null);
   const [frameContextMenu, setFrameContextMenu] = useState<{ storyId: string; x: number; y: number } | null>(null);
-  const [imageReplacePopup, setImageReplacePopup] = useState<{ storyId: string; target: "photo" | "portrait" | "masthead-teaser" | "inside-teaser" | "akhand-front-teaser"; x: number; y: number } | null>(null);
+  const [imageReplacePopup, setImageReplacePopup] = useState<{ storyId: string; referenceKey?: string; target: "reference-photo" | "photo" | "portrait" | "masthead-teaser" | "inside-teaser" | "akhand-front-teaser"; x: number; y: number } | null>(null);
   const imageReplaceFileInputRef = useRef<HTMLInputElement | null>(null);
   const [pagePreview, setPagePreview] = useState<PagePreviewState | null>(null);
   const [pdfExporting, setPdfExporting] = useState(false);
@@ -1714,8 +2014,87 @@ export function EditorCanvas() {
   const panStartRef = useRef<{ x: number; y: number } | null>(null);
 
   const stories = useEditorStore((state) => state.stories);
+  useEffect(observeDraftChanges, []);
+  const draftRestoreRevision = useDraftSession(state => state.restoreRevision);
   const document = useEditorStore((state) => state.document);
   const activePageId = useEditorStore((state) => state.activePageId);
+  const isBhopalPage2Layout = isBhopalPage2(stories);
+  const isSwadeshPage3Layout = isSwadeshPage3(stories);
+  const isSwadeshPage5Layout = isSwadeshPage5(stories);
+  const isSwadeshPage6Layout = isSwadeshPage6(stories);
+  const isSwadeshPage1Layout = isSwadeshPage1(stories);
+  const isShabdPage2Layout = isShabdPage2(stories);
+  const isShabdPage3Layout = isShabdPage3(stories);
+  const isShabdPage4Layout = isShabdPage4(stories);
+  const isShabdPage5Layout = isShabdPage5(stories);
+  const isShabdPage6Layout = isShabdPage6(stories);
+  const isShabdPage7Layout = isShabdPage7(stories);
+  const isShabdPage8Layout = isShabdPage8(stories);
+  const isShabdPage1Layout = isShabdPage1(stories);
+  const isSwadeshPage8Layout = isSwadeshPage8(stories);
+  const isSwadeshPage7Layout = isSwadeshPage7(stories);
+  const isSwadeshPage4Layout = isSwadeshPage4(stories);
+  const referencePageMaster = isShabdPage1Layout ? SHABD_PAGE1_MASTER : isShabdPage8Layout ? SHABD_PAGE8_MASTER : isShabdPage7Layout ? SHABD_PAGE7_MASTER : isShabdPage6Layout ? SHABD_PAGE6_MASTER : isShabdPage5Layout ? SHABD_PAGE5_MASTER : isShabdPage4Layout ? SHABD_PAGE4_MASTER : isShabdPage3Layout ? SHABD_PAGE3_MASTER : isShabdPage2Layout ? SHABD_PAGE2_MASTER : isSwadeshPage1Layout ? SWADESH_PAGE1_MASTER : isSwadeshPage8Layout ? SWADESH_PAGE8_MASTER : isSwadeshPage7Layout ? SWADESH_PAGE7_MASTER : isSwadeshPage6Layout ? SWADESH_PAGE6_MASTER : isSwadeshPage5Layout ? SWADESH_PAGE5_MASTER : isSwadeshPage4Layout ? SWADESH_PAGE4_MASTER : isSwadeshPage3Layout ? SWADESH_PAGE3_MASTER : isBhopalPage2Layout ? BHOPAL_PAGE2_MASTER : null;
+  const isPlainNineLayout = stories.some(story => story.compositionSettings.editorialTemplateId === SWADESH_PLAIN_NINE_ID);
+  const isCliffDualLayout = stories.some(story => story.compositionSettings.editorialTemplateId === CLIFF_DUAL_SECTION_ID);
+  const canvasPageMaster = isCliffDualLayout ? (pageMaster.id === CLIFF_DUAL_SECTION_MASTER.id ? pageMaster : CLIFF_DUAL_SECTION_MASTER) : isPlainNineLayout ? SWADESH_PLAIN_NINE_MASTER : referencePageMaster || pageMaster;
+  const bhopalSheet = referencePageMaster || isPlainNineLayout || isCliffDualLayout || stories.some(story => story.compositionSettings.sandbox) ? { ...NEWSPAPER_PAGE, width: canvasPageMaster.width * 72, height: canvasPageMaster.height * 72 } : NEWSPAPER_PAGE;
+  useEffect(() => {
+    if (!isPlainNineLayout) return;
+    if (isDraftRestoredRender(stories, document)) return;
+    const state = useEditorStore.getState();
+    const page = state.document.pages.find(candidate => candidate.id === state.activePageId);
+    if (!page || page.masterPage.id !== SWADESH_PLAIN_NINE_MASTER.id || Math.abs(page.masterPage.contentY - SWADESH_PAGE5_MASTER.contentY) > .00001) return;
+    const input = { templateId: SWADESH_PLAIN_NINE_ID, pageWidth: SWADESH_PLAIN_NINE_MASTER.width * 72,
+      contentX: SWADESH_PLAIN_NINE_BOUNDS.x, contentWidth: SWADESH_PLAIN_NINE_BOUNDS.width,
+      columnCount: 6, gutter: SWADESH_PLAIN_NINE_MASTER.gutter * 72 };
+    const legacy = generateTemplateLayout({ ...input, contentY: SWADESH_PAGE5_MASTER.contentY * 72, contentHeight: SWADESH_PAGE5_MASTER.contentHeight * 72 });
+    const compact = generateTemplateLayout({ ...input, contentY: SWADESH_PLAIN_NINE_BOUNDS.y, contentHeight: SWADESH_PLAIN_NINE_BOUNDS.height });
+    const nextStories = reflowSwadeshPlainNineHeader(state.stories, legacy.slots, compact.slots);
+    if (!nextStories) return;
+    const nextDocument = updateDocumentPageFromStoryFrames({ ...state.document,
+      pages: state.document.pages.map(candidate => candidate.id === page.id ? { ...candidate, masterPage: { ...SWADESH_PLAIN_NINE_MASTER } } : candidate),
+    }, nextStories, page.id);
+    useEditorStore.setState({ document: nextDocument, stories: nextStories });
+  }, [isPlainNineLayout, activePageId, stories, document]);
+  useEffect(() => {
+    if (!isCliffDualLayout) return;
+    if (isDraftRestoredRender(stories, document)) return;
+    const state = useEditorStore.getState();
+    const page = state.document.pages.find(candidate => candidate.id === state.activePageId);
+    if (!page || page.masterPage.id !== CLIFF_DUAL_SECTION_MASTER.id) return;
+    const header = resolvePageHeader(state.document, page.id);
+    if (!header || header.header.kind !== "inside") return;
+    const inside = header.header;
+    const source = inside.headerImageUrl ?? getHeaderBannerSource("inside");
+    let active = true;
+    void (async () => {
+      const renderedSource = isLiveHeaderSvgUrl(source) ? await resolveInsideHeaderSvgSource(source, {
+        category: inside.left.text, placeAndDate: inside.right.text, pageNumber: String(header.pageNumber),
+        publicationName: inside.center.text,
+      }).catch(() => source) : source;
+      const ink = await measureCliffDualHeaderInk(renderedSource);
+      if (!active) return;
+      const current = useEditorStore.getState();
+      if (current.activePageId !== page.id) return;
+      const currentPage = current.document.pages.find(candidate => candidate.id === page.id);
+      const currentHeader = resolvePageHeader(current.document, page.id);
+      if (!currentPage || !currentHeader || currentHeader.header.kind !== "inside") return;
+      const originalHeight = currentHeader.reservedHeight / getCliffDualHeaderBottomRatio(currentPage.masterPage);
+      const headerHeight = originalHeight * ink.bottomRatio;
+      const nextStories = reflowCliffDualSectionHeader(current.stories, headerHeight, currentPage.masterPage.contentY * 72);
+      // A publisher-positioned page keeps its geometry and header band.
+      if (!nextStories) return;
+      const bounds = getCliffDualSectionBounds(headerHeight);
+      const nextDocument = updateDocumentPageFromStoryFrames({ ...current.document,
+        pages: current.document.pages.map(candidate => candidate.id === page.id ? { ...candidate,
+          masterPage: { ...currentPage.masterPage, headerArtworkBottomRatio: ink.bottomRatio,
+            headerHeight: headerHeight / 72, contentY: bounds.y / 72, contentHeight: bounds.height / 72 } } : candidate),
+      }, nextStories, page.id);
+      useEditorStore.setState({ document: nextDocument, stories: nextStories });
+    })();
+    return () => { active = false; };
+  }, [isCliffDualLayout, activePageId, stories, document]);
   const canvasMode = useEditorStore((state) => state.canvasMode);
   const selectedFrameId = useEditorStore((state) => state.selectedFrameId);
   const selectedFrameIds = useEditorStore((state) => state.selectedFrameIds);
@@ -1790,6 +2169,7 @@ export function EditorCanvas() {
   const updateSelectedStoryImageSettings = useEditorStore(
     (state) => state.updateSelectedStoryImageSettings,
   );
+  const updateStoryImageCrop = useEditorStore((state) => state.updateStoryImageCrop);
   const updateSelectedStoryTypographySettings = useEditorStore(
     (state) => state.updateSelectedStoryTypographySettings,
   );
@@ -1863,15 +2243,32 @@ export function EditorCanvas() {
   // no category field to show).
   const handleImportNewswireStoriesWithSection = useCallback(
     (category: string, articles: NewswireStory[], options: NewswireImportOptions) => {
+      const insideHeaderHeightOverridePt = getPublisherInsideHeaderHeightOverride(getPortalLaunchParam("publisherId"));
+      const categoryPageNumbers =
+        options.categoryPageNumbers ?? buildCategoryPageNumberMap(parseBatchPlannedPages(getPortalLaunchParam("pageSections")));
       const resolvedOptions: NewswireImportOptions = options?.pageKind === "editorial"
         ? {
             ...options,
+            insideHeaderHeightOverridePt,
+            categoryPageNumbers,
             editorialAuthorDefaults: usePublisherEditorialAuthorStore.getState().defaults,
             editorialAuthorSelections: usePublisherEditorialAuthorStore.getState().selectedAuthors,
           }
-        : options;
+        : {
+            ...options,
+            insideHeaderHeightOverridePt,
+            categoryPageNumbers,
+          };
 
       importNewswireStories(category, articles, resolvedOptions);
+      if (resolvedOptions.templateId === SWADESH_PAGE4_ID) {
+        const rail = useEditorStore.getState().stories.find(story => story.templateStoryNumber === 7)?.articleData.swadeshPage4;
+        if (rail) {
+          const expected = JSON.stringify(rail);
+          void loadPage4Horoscope().then(payload => useEditorStore.getState().applySwadeshPage4Horoscope(expected, payload))
+            .catch(error => console.info("Page 4 retains its explicitly dated reference rail:", error));
+        }
+      }
       void saveIssueUsedArticles(readPortalIssueArticleSession(), articles);
 
       // A portal-configured page (the publisher's own Settings page plan)
@@ -1980,13 +2377,13 @@ export function EditorCanvas() {
     // panels sit under the canvas and 0.45 runs the page off the bottom,
     // get a measured fit.
     if (isCompactViewport(viewport)) {
-      setZoom(getFitZoom(viewport));
+      setZoom(getFitZoom(viewport, bhopalSheet));
       setPagePanOffset({ x: 0, y: 0 });
     } else {
       setZoom(0.45);
     }
     setWorkspaceHistory((current) => ["Fit Page", ...current].slice(0, 24));
-  }, [setZoom, viewport]);
+  }, [setZoom, viewport, bhopalSheet.width, bhopalSheet.height]);
   const fitWidth = useCallback(() => {
     setZoom(0.72);
     setWorkspaceHistory((current) => ["Fit Width", ...current].slice(0, 24));
@@ -2256,6 +2653,7 @@ export function EditorCanvas() {
 
   useEffect(() => {
     const handleKeyDown = (event: KeyboardEvent) => {
+      if (window.document.getElementById("pagemint-sandbox")) return;
       if (event.ctrlKey && event.shiftKey && event.key.toLowerCase() === "p") {
         event.preventDefault();
         setCommandPaletteOpen((current) => !current);
@@ -2333,25 +2731,29 @@ export function EditorCanvas() {
 
     didAutoFitRef.current = true;
     setZoomLimits(COMPACT_ZOOM_LIMITS);
-    setZoom(getFitZoom(viewport));
+    setZoom(getFitZoom(viewport, bhopalSheet));
     setPagePanOffset({ x: 0, y: 0 });
-  }, [setZoom, setZoomLimits, viewport]);
+  }, [setZoom, setZoomLimits, viewport, bhopalSheet.width, bhopalSheet.height]);
 
   useEffect(() => {
     window.localStorage.setItem("cliff-news-workspace-active-page", activePageId);
   }, [activePageId]);
 
+  const isUrduPage =
+    document.settings?.urduMode === true && isUrduPipelineAvailable();
+  const visibleUrduStories = useMemo(() => stories.filter((story) => !story.hidden), [stories]);
+
   const compositionResult = useMemo(
     () =>
       composeStoriesIncrementally({
-        stories,
+        stories: isUrduPage ? [] : stories,
         productionView,
         cache: compositionCacheRef.current,
         profiler: performanceProfilerEnabled ? profilerRef.current : undefined,
       }),
-    [stories, productionView, performanceProfilerEnabled],
+    [stories, productionView, performanceProfilerEnabled, isUrduPage],
   );
-  const storyLayouts = compositionResult.storyLayouts;
+  const storyLayouts = useMemo(() => sortSandboxLayers(compositionResult.storyLayouts), [compositionResult.storyLayouts]);
   const visibleStoryLayouts = useMemo(
     () => storyLayouts.filter(({ story }) => !story.hidden),
     [storyLayouts],
@@ -2546,8 +2948,34 @@ export function EditorCanvas() {
   // image happens to be.
   const frontTeaserFetchKeyRef = useRef<string | null>(null);
   const [frontTeaserFetchedArticle, setFrontTeaserFetchedArticle] = useState<{ headline: string; imageUrl: string } | null>(null);
+  const draftTeaserRef = useRef(frontTeaserFetchedArticle);
+  draftTeaserRef.current = frontTeaserFetchedArticle;
+  useEffect(() => registerDraftTeaser({
+    read: () => draftTeaserRef.current,
+    restore: value => {
+      setFrontTeaserFetchedArticle(value);
+      setInlineEditSession(null);
+      setFrameContextMenu(null);
+      setImageReplacePopup(null);
+      setPagePreview(null);
+      setWizardOpen(false);
+      setNextPagePickerOpen(false);
+      compositionCacheRef.current.clear();
+    },
+  }), []);
+  useEffect(() => { notifyDraftTeaser(frontTeaserFetchedArticle); }, [frontTeaserFetchedArticle]);
   useEffect(() => {
     if (pageType !== "front") {
+      return;
+    }
+    if (hasDraftTeaserForStories(stories)) return;
+    // An Urdu page must not pull a HINDI story into its masthead teaser. This
+    // effect fires whenever the front page's stories change, so after an Urdu
+    // generation it was fetching five Hindi categories and picking a teaser
+    // from them — measured: 5 plain /api/newswire calls after the generate
+    // click, in Urdu mode. The Urdu masthead is its own piece of work; until
+    // then this stays out of the way.
+    if (isUrduPage) {
       return;
     }
     const storyIdsKey = visibleStoryLayouts.map(({ story }) => story.id).join(",");
@@ -2559,16 +2987,23 @@ export function EditorCanvas() {
     (async () => {
       try {
         const issueSession = readPortalIssueArticleSession();
+        const currentDocument = useEditorStore.getState().document;
+        const currentPage = currentDocument.pages.find(page => page.id === useEditorStore.getState().activePageId);
+        const plan = plannerPageNewsPlan(currentPage?.pageNumber ?? 1);
         const targets = computeWeightedCategoryTargets(6).filter((entry) => entry.target > 0);
         // Exclusions and the category pool are independent network calls --
         // run them together instead of sequentially so the effect resolves
         // in roughly the slower of the two rather than their sum.
         const [exclusions, perCategoryResults] = await Promise.all([
           loadIssueArticleExclusions(issueSession),
-          Promise.all(
+          usesPlannerMyNews(plan)
+            ? loadPlannerMyNews(plan, getLaunchLanguageMode()).then(pool => [pool])
+            : Promise.all(
             targets.map(async ({ category }) => {
               try {
-                const response = await fetch(`/api/newswire?category=${encodeURIComponent(category)}&language=hindi&limit=6`);
+                const response = await fetch(
+                  `/api/newswire?category=${encodeURIComponent(category)}&language=${getLaunchLanguageMode()}&limit=6`,
+                );
                 const payload = (await response.json().catch(() => null)) as { success?: boolean; data?: NewswireStory[] } | null;
                 return payload?.success !== false && Array.isArray(payload?.data) ? payload.data : [];
               } catch {
@@ -2622,7 +3057,7 @@ export function EditorCanvas() {
     return () => {
       cancelled = true;
     };
-  }, [pageType, visibleStoryLayouts]);
+  }, [pageType, visibleStoryLayouts, isUrduPage]);
   const frontHeaderTeaser = useMemo(() => {
     if (pageType !== "front") {
       return null;
@@ -2777,8 +3212,8 @@ export function EditorCanvas() {
       ? `Paragraph ${Math.min(selectedParagraphIndex + 1, selectedParagraphCount)} / ${selectedParagraphCount}`
       : objectTypeLabels[selectedObjectType] ?? selectedObjectType;
   const pageOrigin = useMemo(
-    () => getPageOrigin(viewport, zoom, Boolean(selectedStoryLayout), pagePanOffset),
-    [selectedStoryLayout, viewport, zoom, pagePanOffset],
+    () => getPageOrigin(viewport, zoom, Boolean(selectedStoryLayout), pagePanOffset, bhopalSheet.width),
+    [selectedStoryLayout, viewport, zoom, pagePanOffset, bhopalSheet.width],
   );
   const activePage = useMemo(
     () => document.pages.find((page) => page.id === activePageId) ?? document.pages[0] ?? null,
@@ -2859,7 +3294,7 @@ export function EditorCanvas() {
    * Shapes come from the shared geometry module, so this and the on-screen
    * `PressColourBar` are the same strip by construction.
    */
-  const drawPressColourBarToCanvas = (
+  const drawPressColourBarToCanvas = async (
     context: CanvasRenderingContext2D,
     page: NewspaperPageObject,
     pageWidth: number,
@@ -2868,13 +3303,30 @@ export function EditorCanvas() {
     const master = page.masterPage;
     const contentY = (master.contentY ?? DEFAULT_PAGE_MASTER.contentY) * 72;
     const contentHeight = (master.contentHeight ?? DEFAULT_PAGE_MASTER.contentHeight) * 72;
-    const { dots, bars } = getPressColourBar({
+    const printLine = isCliffDemo2PrintLineSessionPage(page.pageNumber ?? 1)
+      ? getCliffDemo2PrintLineGeometry({
+        pageWidth,
+        pageHeight,
+        contentX: (master.contentX ?? DEFAULT_PAGE_MASTER.contentX) * 72,
+        contentWidth: (master.contentWidth ?? DEFAULT_PAGE_MASTER.contentWidth) * 72,
+        contentBottom: contentY + contentHeight,
+      })
+      : null;
+    const artwork = printLine ? await loadImageElement(CLIFFDEMO2_PRINT_LINE_IMAGE_SOURCE) : null;
+    const { dots, bars } = printLine?.pressBar ?? getPressColourBar({
       pageWidth,
       pageHeight,
       contentBottom: contentY + contentHeight,
     });
 
     context.save();
+    if (printLine && artwork) {
+      const rule = printLine.rule;
+      context.fillStyle = rule.fill;
+      context.fillRect(rule.x, rule.y, rule.width, rule.height);
+      const { x, y, width, height } = printLine.image;
+      context.drawImage(artwork, x, y, width, height);
+    }
     for (const bar of bars) {
       context.fillStyle = bar.fill;
       context.beginPath();
@@ -3045,6 +3497,7 @@ export function EditorCanvas() {
     page: NewspaperPageObject,
     pageWidth: number,
   ) => {
+    if (Object.values(document.stories).some(story => story.sandboxLayout?.settings.sandbox?.headerMode === "reserved" && page.stories.some(p => p.storyId === story.id))) return;
     const headerPrintModel = await buildHeaderPrintModel(document, page.id);
 
     if (!headerPrintModel) {
@@ -3107,7 +3560,7 @@ export function EditorCanvas() {
     context: CanvasRenderingContext2D,
     style: ArticleLayout["headline"]["style"],
   ) => {
-    const weightMatch = style.fontStyle?.match(/\b(400|500|600|700|800|900|bold)\b/i);
+    const weightMatch = style.fontStyle?.match(/\b(400|500|550|600|700|800|900|bold)\b/i);
     const rawWeight = weightMatch?.[1];
     const weight = rawWeight
       ? (rawWeight.toLowerCase() === "bold" ? "700" : rawWeight)
@@ -3289,9 +3742,133 @@ export function EditorCanvas() {
 
     context.restore();
   };
+  const drawSkyboxTeaserToCanvas = async (
+    context: CanvasRenderingContext2D,
+    story: StoryFrame,
+    layout: ArticleLayout,
+    imageSource: string,
+  ) => {
+    const teaser = story.articleData.skyboxTeaser;
+    if (!teaser) {
+      return;
+    }
+
+    const imageBox = {
+      x: story.x + Math.max(42, story.width * 0.58),
+      y: story.y + 18,
+      width: Math.max(34, story.width * 0.38),
+      height: Math.max(28, story.height - 23),
+    };
+    const imageLeft = imageBox.x - story.x;
+    const textX = story.x + 5;
+    const textWidth = Math.max(24, Math.min(story.width - 12, imageLeft - 10));
+    const pageText = teaser.pageNumber ? String(teaser.pageNumber).padStart(2, "0") : "";
+    context.save();
+
+    if (imageSource) {
+      try {
+        const teaserImage = await loadImageElement(imageSource);
+        const drawRect = computeImageDrawRect(imageBox, story.imageCrop ?? null);
+        context.save();
+        context.beginPath();
+        context.rect(imageBox.x, imageBox.y, imageBox.width, imageBox.height);
+        context.clip();
+        context.drawImage(teaserImage, drawRect.x, drawRect.y, drawRect.width, drawRect.height);
+        context.restore();
+      } catch {
+        context.fillStyle = "#eee8dc";
+        context.fillRect(imageBox.x, imageBox.y, imageBox.width, imageBox.height);
+      }
+    } else {
+      context.fillStyle = "#eee8dc";
+      context.fillRect(imageBox.x, imageBox.y, imageBox.width, imageBox.height);
+    }
+    context.strokeStyle = "#d7cfc2";
+    context.lineWidth = 0.5;
+    context.strokeRect(imageBox.x, imageBox.y, imageBox.width, imageBox.height);
+
+    if (teaser.category) {
+      context.font = "bold 9.5px Arial, sans-serif";
+      context.fillStyle = "#b42318";
+      context.textAlign = "left";
+      context.textBaseline = "top";
+      const category = sanitizeCanvasText(teaser.category);
+      const clippedCategory =
+        context.measureText(category).width <= textWidth
+          ? category
+          : `${category.slice(0, Math.max(0, Math.floor(textWidth / 4.2) - 1))}...`;
+      context.fillText(clippedCategory, textX, story.y + 4, textWidth);
+      const underlineWidth = Math.min(textWidth, context.measureText(clippedCategory).width);
+      context.strokeStyle = "#b42318";
+      context.lineWidth = 0.65;
+      context.beginPath();
+      context.moveTo(textX, story.y + 17.5);
+      context.lineTo(textX + underlineWidth, story.y + 17.5);
+      context.stroke();
+    }
+
+    const headline = sanitizeCanvasText(teaser.headline);
+    const headlineFontSize = Math.max(7.5, Math.min(9.5, story.height * 0.16));
+    const lineHeight = headlineFontSize * 1.18;
+    const headlineY = story.y + 20;
+    const headlineBoxHeight = Math.max(14, story.height - 24);
+    const maxLines = Math.max(1, Math.floor(headlineBoxHeight / lineHeight));
+    context.font = `bold ${headlineFontSize}px Georgia, 'Times New Roman', serif`;
+    context.fillStyle = "#333333";
+    context.textAlign = "left";
+    context.textBaseline = "top";
+
+    const words = headline.split(/\s+/u).filter(Boolean);
+    const lines: string[] = [];
+    let current = "";
+    for (const word of words) {
+      const candidate = current ? `${current} ${word}` : word;
+      if (context.measureText(candidate).width <= textWidth || !current) {
+        current = candidate;
+      } else {
+        lines.push(current);
+        current = word;
+      }
+      if (lines.length >= maxLines) {
+        break;
+      }
+    }
+    if (current && lines.length < maxLines) {
+      lines.push(current);
+    }
+    if (words.length > 0 && lines.length === maxLines) {
+      let last = lines[lines.length - 1] ?? "";
+      while (last && context.measureText(`${last}...`).width > textWidth) {
+        last = last.slice(0, -1).trimEnd();
+      }
+      lines[lines.length - 1] = last ? `${last}...` : "...";
+    }
+
+    const centeredHeadlineY = headlineY + Math.max(0, (headlineBoxHeight - lines.length * lineHeight) / 2);
+    lines.forEach((line, index) => {
+      context.fillText(line, textX, centeredHeadlineY + index * lineHeight, textWidth);
+    });
+
+    if (pageText) {
+      const badgeX = story.x + story.width - 24;
+      const badgeY = story.y + 4;
+      context.fillStyle = "rgba(255, 254, 249, 0.92)";
+      context.strokeStyle = "#b42318";
+      context.lineWidth = 0.6;
+      context.fillRect(badgeX, badgeY, 19, 13);
+      context.strokeRect(badgeX, badgeY, 19, 13);
+      context.font = "bold 7.5px Arial, sans-serif";
+      context.fillStyle = "#b42318";
+      context.textAlign = "center";
+      context.textBaseline = "middle";
+      context.fillText(pageText, badgeX + 9.5, badgeY + 6.5, 17);
+    }
+
+    context.restore();
+  };
   const drawStoryLayoutToCanvas = async (
     context: CanvasRenderingContext2D,
-    { story, layout }: IncrementalStoryLayout,
+    storyLayout: IncrementalStoryLayout,
     imageSourceOverrides?: Record<string, string>,
     // Publisher-exclusive: Youth UPDATE's front page suppresses every
     // article box's own frame border. Passed by the caller (which has the
@@ -3301,6 +3878,134 @@ export function EditorCanvas() {
     // else, so every other page/publisher is untouched.
     youthUpdateFlatStyle = false,
   ) => {
+    const {story,layout}=storyLayout;
+    const referenceImages = Object.fromEntries(await Promise.all((layout.referenceImageOverrides ?? []).map(async part => {
+      const source = part.source ?? imageSourceOverrides?.[story.id] ?? imageSourcesByStoryId[story.id];
+      return [part.key, source ? await loadImageElement(source).catch(() => undefined) : undefined];
+    })));
+    if (layout.swadeshPage6) {
+      const source = imageSourceOverrides?.[story.id] ?? imageSourcesByStoryId[story.id];
+      const photo = source && layout.image ? await loadImageElement(source).catch(() => null) : null;
+      const portraits = Object.fromEntries(await Promise.all(layout.swadeshPage6.portraits.map(async p => [p.key, await loadImageElement(p.source).catch(() => undefined)])));
+      context.save(); context.translate(story.x, story.y);
+      drawSwadeshPage6Article(context, story, layout, await loadSwadeshPage6Artwork(), photo, portraits);
+      drawReferenceImageOverrides(context, layout, referenceImages); context.restore(); return;
+    }
+    if (layout.swadeshPage4) {
+      const source = imageSourceOverrides?.[story.id] ?? imageSourcesByStoryId[story.id];
+      const photo = source && layout.image ? await loadImageElement(source).catch(() => null) : null;
+      const portraits = Object.fromEntries(await Promise.all(layout.swadeshPage4.portraits.map(async p => [p.key, await loadImageElement(p.source).catch(() => undefined)])));
+      context.save(); context.translate(story.x, story.y);
+      drawSwadeshPage4Article(context, story, layout, await loadSwadeshPage4Artwork(), photo, portraits);
+      drawReferenceImageOverrides(context, layout, referenceImages); context.restore(); return;
+    }
+    if (layout.swadeshPage1) {
+      const source = imageSourceOverrides?.[story.id] ?? imageSourcesByStoryId[story.id];
+      const photo = source && layout.image ? await loadImageElement(source).catch(() => null) : null;
+      const pictures=Object.fromEntries(await Promise.all(layout.swadeshPage1.pictures.map(async p=>[p.key,await loadImageElement(p.source).catch(()=>undefined)])));
+      context.save(); context.translate(story.x, story.y);
+      drawSwadeshPage1Article(context, story, layout, await loadSwadeshPage1Artwork(), photo, pictures);
+      drawReferenceImageOverrides(context, layout, referenceImages); context.restore();
+      return;
+    }
+    if (layout.shabdPage2) {
+      const source = imageSourceOverrides?.[story.id] ?? imageSourcesByStoryId[story.id];
+      const photo = source && layout.image ? await loadImageElement(source).catch(() => null) : null;
+      context.save(); context.translate(story.x, story.y);
+      drawShabdPage2Article(context, story, layout, photo);
+      drawReferenceImageOverrides(context, layout, referenceImages); context.restore(); return;
+    }
+    if (layout.shabdPage3) {
+      const source = imageSourceOverrides?.[story.id] ?? imageSourcesByStoryId[story.id];
+      const photo = source && layout.image ? await loadImageElement(source).catch(() => null) : null;
+      context.save(); context.translate(story.x, story.y);
+      drawShabdPage3Article(context, story, layout, photo);
+      drawReferenceImageOverrides(context, layout, referenceImages); context.restore(); return;
+    }
+    if (layout.shabdPage4) {
+      const source = imageSourceOverrides?.[story.id] ?? imageSourcesByStoryId[story.id];
+      const photo = source && layout.image ? await loadImageElement(source).catch(() => null) : null;
+      context.save(); context.translate(story.x, story.y);
+      drawShabdPage4Article(context, story, layout, photo);
+      drawReferenceImageOverrides(context, layout, referenceImages); context.restore(); return;
+    }
+    if (layout.shabdPage5) {
+      const source = imageSourceOverrides?.[story.id] ?? imageSourcesByStoryId[story.id];
+      const photo = source && layout.image ? await loadImageElement(source).catch(() => null) : null;
+      context.save(); context.translate(story.x, story.y);
+      drawShabdPage5Article(context, story, layout, photo);
+      drawReferenceImageOverrides(context, layout, referenceImages); context.restore(); return;
+    }
+    if (layout.shabdPage6) {
+      const source = imageSourceOverrides?.[story.id] ?? imageSourcesByStoryId[story.id];
+      const photo = source && layout.image ? await loadImageElement(source).catch(() => null) : null;
+      context.save(); context.translate(story.x, story.y);
+      drawShabdPage6Article(context, story, layout, photo);
+      drawReferenceImageOverrides(context, layout, referenceImages); context.restore(); return;
+    }
+    if (layout.shabdPage7) {
+      const source = imageSourceOverrides?.[story.id] ?? imageSourcesByStoryId[story.id];
+      const photo = source && layout.image ? await loadImageElement(source).catch(() => null) : null;
+      context.save(); context.translate(story.x, story.y);
+      drawShabdPage7Article(context, story, layout, photo);
+      drawReferenceImageOverrides(context, layout, referenceImages); context.restore(); return;
+    }
+    if (layout.shabdPage8) {
+      const source = imageSourceOverrides?.[story.id] ?? imageSourcesByStoryId[story.id];
+      const photo = source && layout.image ? await loadImageElement(source).catch(() => null) : null;
+      context.save(); context.translate(story.x, story.y);
+      drawShabdPage8Article(context, story, layout, photo);
+      drawReferenceImageOverrides(context, layout, referenceImages); context.restore(); return;
+    }
+    if (layout.shabdPage1) {
+      const source = imageSourceOverrides?.[story.id] ?? imageSourcesByStoryId[story.id];
+      const photo = source && layout.image ? await loadImageElement(source).catch(() => null) : null;
+      context.save(); context.translate(story.x, story.y);
+      drawShabdPage1Article(context, story, layout, photo);
+      drawReferenceImageOverrides(context, layout, referenceImages); context.restore(); return;
+    }
+    if (layout.swadeshPage8) {
+      const source = imageSourceOverrides?.[story.id] ?? imageSourcesByStoryId[story.id];
+      const photo = source && layout.image ? await loadImageElement(source).catch(() => null) : null;
+      context.save(); context.translate(story.x, story.y);
+      drawSwadeshPage8Article(context, story, layout, await loadSwadeshPage8Artwork(), photo);
+      drawReferenceImageOverrides(context, layout, referenceImages); context.restore();
+      return;
+    }
+    if (layout.swadeshPage7) {
+      const source = imageSourceOverrides?.[story.id] ?? imageSourcesByStoryId[story.id];
+      const photo = source && layout.image ? await loadImageElement(source).catch(() => null) : null;
+      context.save(); context.translate(story.x, story.y);
+      drawSwadeshPage7Article(context, story, layout, await loadSwadeshPage7Artwork(), photo);
+      drawReferenceImageOverrides(context, layout, referenceImages); context.restore();
+      return;
+    }
+    if (layout.swadeshPage5) {
+      const source = imageSourceOverrides?.[story.id] ?? imageSourcesByStoryId[story.id];
+      const photo = source && layout.image ? await loadImageElement(source).catch(() => null) : null;
+      context.save(); context.translate(story.x, story.y);
+      drawSwadeshPage5Article(context, story, layout, await loadSwadeshPage5Artwork(), photo);
+      drawReferenceImageOverrides(context, layout, referenceImages); context.restore();
+      return;
+    }
+    if (layout.swadeshPage3) {
+      const source = imageSourceOverrides?.[story.id] ?? imageSourcesByStoryId[story.id];
+      const photo = source && layout.image ? await loadImageElement(source).catch(() => null) : null;
+      context.save(); context.translate(story.x, story.y);
+      drawSwadeshPage3Article(context, story, layout, await loadSwadeshPage3Artwork(), photo);
+      drawReferenceImageOverrides(context, layout, referenceImages); context.restore();
+      return;
+    }
+    if (layout.bhopalPage2) {
+      const source = imageSourceOverrides?.[story.id] ?? imageSourcesByStoryId[story.id];
+      const photo = source && layout.image ? await loadImageElement(source).catch(() => null) : null;
+      const portraitSource = layout.bhopalPage2.portraitSource;
+      const portrait = portraitSource ? await loadImageElement(portraitSource).catch(() => null) : null;
+      context.save(); context.translate(story.x,story.y);
+      drawBhopalArticle(context,story,layout,await loadBhopalArtwork(),photo,portrait);
+      drawReferenceImageOverrides(context, layout, referenceImages); context.restore();
+      return;
+    }
     if (
       layout.containerStyles?.article?.containerBackgroundColor &&
       layout.containerStyles.article.containerBackgroundColor !== "transparent"
@@ -3319,13 +4024,14 @@ export function EditorCanvas() {
     // above the border" is unaffected; only the box itself stops moving.
     const boxTop = story.y;
     const boxHeight = story.height;
+    if(!layout.semanticTransparentPaper){
     if (radius && context.roundRect) {
       context.beginPath();
       context.roundRect(story.x, boxTop, story.width, boxHeight, radius);
       context.fill();
     } else {
       context.fillRect(story.x, boxTop, story.width, boxHeight);
-    }
+    }}
 
     if (!youthUpdateFlatStyle && layout.containerStyles?.article?.containerBorderWidth) {
       context.strokeStyle = layout.containerStyles.article.containerBorderColor || "#000000";
@@ -3354,6 +4060,8 @@ export function EditorCanvas() {
       // to a rounded path is what actually rounds the bitmap itself.
       const imageRadius = layout.image.cornerRadius ?? 0;
       const roundsImage = imageRadius > 0 && Boolean(context.roundRect);
+      const customShape=layout.image.sandboxShape;
+      if(customShape&&customShape.mode!=="rectangle"){context.save();traceShape(context,{x:story.x+layout.image.x,y:story.y+layout.image.y,width:layout.image.width,height:layout.image.height},customShape);context.clip();}
       if (roundsImage) {
         context.save();
         context.beginPath();
@@ -3369,14 +4077,22 @@ export function EditorCanvas() {
       if (imageSource) {
         try {
           const storyImage = await loadImageElement(imageSource);
-          // Draw the whole source into the fixed frame without cropping.
-          context.drawImage(
-            storyImage,
-            story.x + layout.image.x,
-            story.y + layout.image.y,
-            layout.image.width,
-            layout.image.height,
-          );
+          // The frame is the window; the publisher may have zoomed/slid the
+          // picture inside it (story.imageCrop). Clip to the frame and paint
+          // the whole bitmap into the same rect the Konva preview uses.
+          const frame = {
+            x: story.x + layout.image.x,
+            y: story.y + layout.image.y,
+            width: layout.image.width,
+            height: layout.image.height,
+          };
+          const drawRect = computeImageDrawRect(frame, layout.image.crop);
+          context.save();
+          context.beginPath();
+          context.rect(frame.x, frame.y, frame.width, frame.height);
+          context.clip();
+          if(customShape&&customShape.mode!=="rectangle"){const w=Math.min(storyImage.naturalWidth,storyImage.naturalHeight*frame.width/frame.height),h=w*frame.height/frame.width;context.drawImage(storyImage,(storyImage.naturalWidth-w)/2,(storyImage.naturalHeight-h)/2,w,h,drawRect.x,drawRect.y,drawRect.width,drawRect.height);}else context.drawImage(storyImage, drawRect.x, drawRect.y, drawRect.width, drawRect.height);
+          context.restore();
         } catch {
           context.fillStyle = layout.image.fill ?? "#eee8dc";
           context.fillRect(story.x + layout.image.x, story.y + layout.image.y, layout.image.width, layout.image.height);
@@ -3389,7 +4105,12 @@ export function EditorCanvas() {
       if (roundsImage) {
         context.restore();
       }
+      if(customShape&&customShape.mode!=="rectangle")context.restore();
     }
+    for(const outline of layout.semanticOutlines??[]){context.save();traceShape(context,{...outline,x:story.x+outline.x,y:story.y+outline.y},{mode:outline.cornerRadius?"rounded":"rectangle",radius:outline.cornerRadius});context.strokeStyle=outline.stroke??"#000000";context.lineWidth=outline.strokeWidth??.5;context.stroke();context.restore();}
+    for(const inset of layout.semanticInsets??[])await drawStoryLayoutToCanvas(context,{...storyLayout,story:{...story,id:inset.id,x:story.x+inset.frame.x,y:story.y+inset.frame.y,width:inset.frame.width,height:inset.frame.height},layout:inset.layout},imageSourceOverrides,youthUpdateFlatStyle);
+
+    await drawSkyboxTeaserToCanvas(context, story, layout, imageSource);
 
     // Hard-clip the kicker to this story's own box. It's fit-to-width via a
     // measured font-size search, and Devanagari glyph shaping can render
@@ -3486,6 +4207,14 @@ export function EditorCanvas() {
 
     for (const column of layout.body.columns) {
       for (const line of column.lines) {
+        const lineStyle = line.style ?? line.segments?.[0]?.style;
+        if (!lineStyle) {
+          continue;
+        }
+        const isEnglishCanvasBodyLine =
+          lineStyle.fontFamily.toLowerCase().includes("tinos") ||
+          Boolean(line.segments?.some((segment) => segment.style.fontFamily.toLowerCase().includes("tinos")));
+
         if (line.segments?.length) {
           const segmentStart = line.segments[0]?.x ?? line.x;
           const segmentEnd = line.segments.reduce(
@@ -3493,7 +4222,7 @@ export function EditorCanvas() {
             segmentStart,
           );
           const segmentGapCount = Math.max(0, line.segments.length - 1);
-          const extraGap = line.justify && segmentGapCount > 0
+          const extraGap = !isEnglishCanvasBodyLine && line.justify && segmentGapCount > 0
             ? Math.max(0, line.width - (segmentEnd - segmentStart)) / segmentGapCount
             : 0;
 
@@ -3517,9 +4246,31 @@ export function EditorCanvas() {
             }
             applyPrintTextStyle(context, segment.style);
             context.textAlign = "left";
-            context.fillText(printableText, story.x + segment.x + extraGap * segmentIndex, story.y + segment.y);
+            const segmentX = story.x + segment.x + extraGap * segmentIndex;
+            const segmentY = story.y + segment.y + getDisplayInkShiftY(printableText, segment.style);
+            const printableWidth = context.measureText(printableText).width;
+            if (
+              isEnglishCanvasBodyLine &&
+              segment.constrainWidth === true &&
+              segment.width > 0 &&
+              printableWidth > segment.width
+            ) {
+              context.save();
+              context.translate(segmentX, 0);
+              context.scale(segment.width / printableWidth, 1);
+              fillCanvasText(context, printableText, 0, segmentY, segment.style.letterSpacing ?? 0);
+              context.restore();
+            } else {
+              fillCanvasText(
+                context,
+                printableText,
+                segmentX,
+                segmentY,
+                segment.style.letterSpacing ?? 0,
+              );
+            }
           }
-        } else if (line.style.align === "justify" && line.justify) {
+        } else if (lineStyle.align === "justify" && line.justify) {
           const words = sanitizeCanvasText(line.text).split(/\s+/u).filter(Boolean);
           // Measured and drawn with the line's own tracking, matching the
           // width the composer wrapped to — see the same fix in ArticleBox's
@@ -3527,10 +4278,10 @@ export function EditorCanvas() {
           // here than the composer budgeted and the words print touching.
           context.save();
           const applyJustifiedStyle = () => {
-            applyPrintTextStyle(context, line.style);
-            if (line.style.letterSpacing) {
+            applyPrintTextStyle(context, lineStyle);
+            if (lineStyle.letterSpacing) {
               (context as CanvasRenderingContext2D & { letterSpacing: string }).letterSpacing =
-                `${line.style.letterSpacing}px`;
+                `${lineStyle.letterSpacing}px`;
             }
           };
           const wordWidths = words.map((word) => {
@@ -3567,7 +4318,7 @@ export function EditorCanvas() {
           if (!printableText) {
             continue;
           }
-          applyPrintTextStyle(context, line.style);
+          applyPrintTextStyle(context, lineStyle);
           // The justified branch above bounds its line; this one has to as
           // well. A line that is not justified (the last of a paragraph under
           // justify-except-last, or a single-word line) took this path and was
@@ -3712,7 +4463,11 @@ export function EditorCanvas() {
     // undefined outside batch mode, where imageSourcesByStoryId is already
     // correctly scoped to the one page being rendered.
     imageSourceOverrides?: Record<string, string>,
+    urduStories?: StoryFrame[],
   ) => {
+    const isUrduDocumentPage =
+      document.settings?.urduMode === true && isUrduPipelineAvailable();
+    if (isUrduDocumentPage) await waitForUrduFonts();
     // English-language stories (see composeArticleBox.ts's contentLanguage
     // check) compose with Tinos, but canvas text -- unlike DOM text -- never
     // triggers @font-face loading on its own. waitForNewspaperFonts() fires
@@ -3722,15 +4477,38 @@ export function EditorCanvas() {
     // before the font file finishes loading and silently fall back for
     // just those lines. Awaiting it here, right before the canvas exists,
     // removes that race outright.
-    if (typeof window.document !== "undefined" && window.document.fonts?.load) {
+    if (!isUrduDocumentPage && typeof window.document !== "undefined" && window.document.fonts?.load) {
       await Promise.all([
         window.document.fonts.load(`400 16px "Tinos"`).catch(() => undefined),
         window.document.fonts.load(`700 16px "Tinos"`).catch(() => undefined),
+        window.document.fonts.load(`400 16px "Tinos Condensed"`).catch(() => undefined),
+        window.document.fonts.load(`550 16px "Tinos Condensed"`).catch(() => undefined),
+        window.document.fonts.load(`700 16px "Tinos Condensed"`).catch(() => undefined),
       ]);
     }
 
-    const pageWidth = (page.masterPage.width ?? DEFAULT_PAGE_MASTER.width) * 72;
-    const pageHeight = (page.masterPage.height ?? DEFAULT_PAGE_MASTER.height) * 72;
+    const bhopalExport = isBhopalPage2(pageStoryLayouts.map(item => item.story));
+    const swadeshExport = isSwadeshPage3(pageStoryLayouts.map(item => item.story));
+    const swadesh4Export = isSwadeshPage4(pageStoryLayouts.map(item => item.story));
+    const swadesh5Export = isSwadeshPage5(pageStoryLayouts.map(item => item.story));
+    const swadesh6Export = isSwadeshPage6(pageStoryLayouts.map(item => item.story));
+    const swadesh1Export = isSwadeshPage1(pageStoryLayouts.map(item => item.story));
+    const shabd2Export = isShabdPage2(pageStoryLayouts.map(item => item.story));
+    const shabd3Export = isShabdPage3(pageStoryLayouts.map(item => item.story));
+    const shabd4Export = isShabdPage4(pageStoryLayouts.map(item => item.story));
+    const shabd5Export = isShabdPage5(pageStoryLayouts.map(item => item.story));
+    const shabd6Export = isShabdPage6(pageStoryLayouts.map(item => item.story));
+    const shabd7Export = isShabdPage7(pageStoryLayouts.map(item => item.story));
+    const shabd8Export = isShabdPage8(pageStoryLayouts.map(item => item.story));
+    const shabd1Export = isShabdPage1(pageStoryLayouts.map(item => item.story));
+    const swadesh8Export = isSwadeshPage8(pageStoryLayouts.map(item => item.story));
+    const swadesh7Export = isSwadeshPage7(pageStoryLayouts.map(item => item.story));
+    const exportMaster = shabd1Export ? SHABD_PAGE1_MASTER : shabd8Export ? SHABD_PAGE8_MASTER : shabd7Export ? SHABD_PAGE7_MASTER : shabd6Export ? SHABD_PAGE6_MASTER : shabd5Export ? SHABD_PAGE5_MASTER : shabd4Export ? SHABD_PAGE4_MASTER : shabd3Export ? SHABD_PAGE3_MASTER : shabd2Export ? SHABD_PAGE2_MASTER : swadesh1Export ? SWADESH_PAGE1_MASTER : swadesh8Export ? SWADESH_PAGE8_MASTER : swadesh7Export ? SWADESH_PAGE7_MASTER : swadesh6Export ? SWADESH_PAGE6_MASTER : swadesh5Export ? SWADESH_PAGE5_MASTER : swadesh4Export ? SWADESH_PAGE4_MASTER : swadeshExport ? SWADESH_PAGE3_MASTER : bhopalExport ? BHOPAL_PAGE2_MASTER : page.masterPage;
+    if ((shabd1Export || shabd8Export || shabd7Export || shabd6Export || shabd5Export || shabd4Export || shabd3Export || shabd2Export || swadeshExport || swadesh4Export || swadesh5Export || swadesh6Export || swadesh7Export || swadesh8Export || swadesh1Export) && window.document.fonts?.load) {
+      await Promise.all(['400 11px "Cliff Noto Serif Devanagari"', '400 11px "Cliff Noto Serif Devanagari ExtraCondensed"', '700 30px "Cliff Noto Sans Devanagari"'].map(font => window.document.fonts.load(font)));
+    }
+    const pageWidth = (exportMaster.width ?? DEFAULT_PAGE_MASTER.width) * 72;
+    const pageHeight = (exportMaster.height ?? DEFAULT_PAGE_MASTER.height) * 72;
     const canvas = window.document.createElement("canvas");
     const scale = dpi / 72;
     const context = canvas.getContext("2d");
@@ -3743,7 +4521,7 @@ export function EditorCanvas() {
     canvas.height = Math.round(pageHeight * scale);
     context.save();
     context.scale(scale, scale);
-    context.fillStyle = "#fffef9";
+    context.fillStyle = page.masterPage.id === CLIFF_DUAL_SECTION_MASTER.id || page.masterPage.id === SWADESH_PLAIN_NINE_MASTER.id || shabd2Export || shabd3Export || shabd4Export || shabd5Export || shabd6Export || shabd7Export || shabd8Export || shabd1Export || bhopalExport || swadeshExport || swadesh4Export || swadesh5Export || swadesh6Export || swadesh7Export || swadesh8Export || swadesh1Export ? "#FFFFFF" : "#fffef9";
     context.fillRect(0, 0, pageWidth, pageHeight);
 
     // Publisher-exclusive: Youth UPDATE's front page (and its own inside
@@ -3765,7 +4543,39 @@ export function EditorCanvas() {
       getPortalLaunchParam("publisherId") !== YOUTH_UPDATE_PUBLISHER_ID &&
       isSharedEditorRailFrontLayoutShape(pageStoryLayouts);
 
-    if (!youthUpdateFlatStyle) {
+    if (shabd1Export) {
+      await loadShabdPage1Artwork();
+    } else if (shabd8Export) {
+      await loadShabdPage8Artwork();
+    } else if (shabd7Export) {
+      await loadShabdPage7Artwork();
+    } else if (shabd6Export) {
+      await loadShabdPage6Artwork();
+    } else if (shabd5Export) {
+      await loadShabdPage5Artwork();
+    } else if (shabd4Export) {
+      await loadShabdPage4Artwork();
+    } else if (shabd3Export) {
+      await loadShabdPage3Artwork();
+    } else if (shabd2Export) {
+      await loadShabdPage2Artwork();
+    } else if (swadesh1Export) {
+      await loadSwadeshPage1Artwork();
+    } else if (swadesh8Export) {
+      await loadSwadeshPage8Artwork();
+    } else if (swadesh7Export) {
+      await loadSwadeshPage7Artwork();
+    } else if (swadesh6Export) {
+      await loadSwadeshPage6Artwork();
+    } else if (swadesh5Export) {
+      await loadSwadeshPage5Artwork();
+    } else if (swadesh4Export) {
+      await loadSwadeshPage4Artwork();
+    } else if (swadeshExport) {
+      await loadSwadeshPage3Artwork();
+    } else if (bhopalExport) {
+      await loadBhopalArtwork();
+    } else if (!youthUpdateFlatStyle) {
       await drawResolvedHeaderToCanvas(context, page, pageWidth);
     }
 
@@ -3774,7 +4584,7 @@ export function EditorCanvas() {
     context.lineWidth = separatorRule.strokeWidth;
     const pageContentWidth = (page.masterPage.contentWidth ?? DEFAULT_PAGE_MASTER.contentWidth) * 72;
     const borderedStoryEdges = getBorderedStoryEdges(pageStoryLayouts);
-    let resolvedSeparators = clipEditorialSeparators(getEditorialSeparatorLines(pageStoryLayouts, pageContentWidth), borderedStoryEdges);
+    let resolvedSeparators = clipEditorialSeparators(getEditorialSeparatorLines(pageStoryLayouts, pageContentWidth, page.pageType !== "front" && page.pageType !== "editorial"), borderedStoryEdges);
     if (youthUpdateFlatStyle) {
       const contentRightEdge =
         (page.masterPage.contentX ?? DEFAULT_PAGE_MASTER.contentX) * 72 + pageContentWidth;
@@ -3786,7 +4596,7 @@ export function EditorCanvas() {
       );
       resolvedSeparators = removeSeparatorsNearYouthUpdateBlueRules(resolvedSeparators, blueRules);
     }
-    for (const separator of resolvedSeparators) {
+    for (const separator of shabd2Export || shabd3Export || shabd4Export || shabd5Export || shabd6Export || shabd7Export || shabd8Export || shabd1Export || bhopalExport || swadeshExport || swadesh4Export || swadesh5Export || swadesh6Export || swadesh7Export || swadesh8Export || swadesh1Export ? [] : resolvedSeparators) {
       // Only the vertical rules between side-by-side articles are drawn now
       // (horizontal row rules were removed) — matches the interactive canvas.
       const [x1, y1, x2, y2] = separator.points;
@@ -3797,7 +4607,62 @@ export function EditorCanvas() {
     }
     context.restore();
 
-    for (const storyLayout of pageStoryLayouts) {
+    /**
+     * Urdu pages are drawn by the SAME routine the editor canvas uses.
+     *
+     * The export builds its own 2D canvas rather than reusing the Konva
+     * preview, which is where every preview-vs-PDF bug in this repo has come
+     * from — the dropped drop cap, the masthead teaser showing a different
+     * story, the silent font fallback. Calling drawUrduPage here rather than
+     * reimplementing the drawing is what keeps the sheet and the screen from
+     * being able to disagree.
+     */
+    // The canvas gate keys on the ACTIVE page; the export renders whichever
+    // page it is handed, so it reads the document's own persisted flag with
+    // the same publisher requirement.
+    if (isUrduDocumentPage) {
+      const urduImages: Record<string, CanvasImageSource | undefined> = {};
+      await Promise.all(
+        (urduStories ?? pageStoryLayouts.map(({ story }) => story)).map(async (story) => {
+          const source = imageSourceOverrides?.[story.id] ?? imageSourcesByStoryId[story.id] ?? "";
+          if (!source) return;
+          try {
+            urduImages[story.id] = (await loadUrduImage(source)) ?? undefined;
+          } catch {
+            // A picture that will not decode simply does not print.
+          }
+        }),
+      );
+
+      drawUrduPage(context, {
+        stories: urduStories ?? pageStoryLayouts.map(({ story }) => story),
+        pointsPerInch: 72,
+        images: urduImages,
+        // The page being EXPORTED, not the one on screen — a full-edition
+        // export renders every page through here in turn.
+        pageKind: page.pageType === "front" ? "front" : "inside",
+        // Same two-step the preview uses — the page's own picked layout, else
+        // the rotation — keyed on the exported page's number, so page 3 prints
+        // the shape page 3 showed.
+        layoutId:
+          document.settings?.urduLayoutByPage?.[page.pageNumber] ??
+          pickUrduLayoutId(
+            page.pageType === "front" ? "front" : "inside",
+            page.pageNumber,
+            urduEditionSeed(document.metadata?.date),
+          ),
+      });
+
+      context.restore();
+      return {
+        dataUrl: dpi < 300 ? canvas.toDataURL("image/png") : "",
+        pngBytes: dpi >= 300 ? await encodeUrduPrintCanvas(canvas) : undefined,
+        pageHeight,
+        pageWidth,
+      };
+    }
+
+    for (const storyLayout of sortSandboxLayers(pageStoryLayouts)) {
       // The horoscope prints as a grid of cells, not as flowed prose. Same
       // branch as the on-screen canvas in CanvasRenderLayers, reading the same
       // geometry — the export builds its own canvas, so it has to be drawn
@@ -3888,6 +4753,21 @@ export function EditorCanvas() {
         await drawAuthorBlockToCanvas(context, authorBlock);
       }
     }
+
+    // Draw explicit article borders after fills, without moving or refitting text.
+    context.save();
+    context.strokeStyle = INSIDE_ARTICLE_BORDER_STYLE.stroke;
+    context.lineWidth = INSIDE_ARTICLE_BORDER_STYLE.strokeWidth;
+    for (const border of getInsideArticleBorders(
+      pageStoryLayouts, page.pageType !== "front" && page.pageType !== "editorial",
+    )) {
+      const [x1, y1, x2, y2] = border.points;
+      context.beginPath();
+      context.moveTo(x1, y1);
+      context.lineTo(x2, y2);
+      context.stroke();
+    }
+    context.restore();
 
     // Youth UPDATE fronts keep the jpg overlay. CliffFrontEditorRail8A paints
     // the Cliff Sandesh artwork template and overlays the publisher/NMS
@@ -4080,7 +4960,51 @@ export function EditorCanvas() {
     // rasterising the Konva layer tree, so the strip has to be drawn here as
     // well as in PressColourBar — both read the same geometry module so the
     // printed sheet and the on-screen page cannot disagree.
-    drawPressColourBarToCanvas(context, page, pageWidth, pageHeight);
+    const referenceHeader = shabd2Export || shabd3Export || shabd4Export || shabd5Export || shabd6Export || shabd7Export || shabd8Export || shabd1Export || bhopalExport || swadeshExport || swadesh4Export || swadesh5Export || swadesh6Export || swadesh7Export || swadesh8Export || swadesh1Export
+      ? getReferencePublisherHeaderPlacement(exportMaster, page.pageType, resolvePageHeader(document, page.id)) : null;
+    if (referenceHeader) {
+      context.save(); context.beginPath(); context.rect(0, referenceHeader.bodyTop, pageWidth, pageHeight - referenceHeader.bodyTop); context.clip();
+    }
+    if (shabd1Export) drawShabdPage1Chrome(context, await loadShabdPage1Artwork(), page.pageNumber, document.metadata.date);
+    else if (shabd8Export) drawShabdPage8Chrome(context, await loadShabdPage8Artwork(), page.pageNumber, document.metadata.date);
+    else if (shabd7Export) drawShabdPage7Chrome(context, await loadShabdPage7Artwork(), page.pageNumber, document.metadata.date, document.metadata.newspaperName, document.metadata.edition);
+    else if (shabd6Export) drawShabdPage6Chrome(context, await loadShabdPage6Artwork(), page.pageNumber, document.metadata.date);
+    else if (shabd5Export) drawShabdPage5Chrome(context, await loadShabdPage5Artwork(), page.pageNumber, document.metadata.date);
+    else if (shabd4Export) drawShabdPage4Chrome(context, await loadShabdPage4Artwork(), page.pageNumber, document.metadata.date);
+    else if (shabd3Export) drawShabdPage3Chrome(context, await loadShabdPage3Artwork(), page.pageNumber, document.metadata.date);
+    else if (shabd2Export) drawShabdPage2Chrome(context, await loadShabdPage2Artwork(), page.pageNumber, document.metadata.date);
+    else if (swadesh1Export) drawSwadeshPage1Chrome(context, await loadSwadeshPage1Artwork(), page.pageNumber, document.metadata.date, pageStoryLayouts.find(item=>item.story.templateStoryNumber===1)?.story.articleData.swadeshPage1?.editionDetails||"");
+    else if (swadesh8Export) drawSwadeshPage8Chrome(context, await loadSwadeshPage8Artwork(), page.pageNumber, document.metadata.date);
+    else if (swadesh7Export) drawSwadeshPage7Chrome(context, await loadSwadeshPage7Artwork(), page.pageNumber, document.metadata.date, pageStoryLayouts.find(item => item.story.templateStoryNumber === 1)?.story.articleData.swadeshPage7?.headerQuote || "");
+    else if (swadesh6Export) drawSwadeshPage6Chrome(context, await loadSwadeshPage6Artwork(), page.pageNumber, document.metadata.date);
+    else if (swadesh5Export) drawSwadeshPage5Chrome(context, await loadSwadeshPage5Artwork(), page.pageNumber, document.metadata.date);
+    else if (swadesh4Export) drawSwadeshPage4Chrome(context, await loadSwadeshPage4Artwork(), page.pageNumber, document.metadata.date);
+    else if (swadeshExport) drawSwadeshPage3Chrome(context, await loadSwadeshPage3Artwork(), page.pageNumber, document.metadata.date);
+    else if (bhopalExport) drawBhopalPageChrome(context, await loadBhopalArtwork(), page.pageNumber, document.metadata.date);
+    else await drawPressColourBarToCanvas(context, page, pageWidth, pageHeight);
+
+    if (referenceHeader) {
+      // Page strips belong above the native chrome in both preview and print.
+      // This pass runs only for explicitly replaced/hidden page artwork.
+      for (const { story, layout } of pageStoryLayouts) {
+        const parts = layout.referenceImageOverrides?.filter(part => part.pageArtwork) ?? [];
+        if (!parts.length) continue;
+        const images = Object.fromEntries(await Promise.all(parts.map(async part =>
+          [part.key, part.source ? await loadImageElement(part.source).catch(() => undefined) : undefined])));
+        context.save(); context.translate(story.x, story.y);
+        drawReferenceImageOverrides(context, { ...layout, referenceImageOverrides: parts }, images, true);
+        context.restore();
+      }
+      context.restore(); context.save(); context.beginPath(); context.rect(0, 0, pageWidth, referenceHeader.bodyTop); context.clip();
+      if (!resolvePageHeader(document, page.id) && !masterHeaderEnabled) {
+        drawReferencePublisherFallback(context, exportMaster, page.pageType, document.metadata.newspaperName,
+          document.metadata.date, page.pageNumber, page.sectionName || "");
+      } else {
+        context.translate(0, referenceHeader.y); context.scale(1, referenceHeader.scaleY);
+        await drawResolvedHeaderToCanvas(context, page, pageWidth);
+      }
+      context.restore();
+    }
 
     context.restore();
 
@@ -4115,22 +5039,38 @@ export function EditorCanvas() {
       // happen; consult it first so the exported PDF matches what the
       // on-screen batch thumbnails already show, and matches exporting the
       // same page individually.
+      const nmsSnapshots = typeof window !== "undefined" && new URLSearchParams(window.location.search).get("nmsExport") === "1"
+        ? window as typeof window & {
+            __NMS_PAGE_STORIES__?: Map<string, StoryFrame[]>;
+            __NMS_PAGE_IMAGE_SOURCES__?: Map<string, Record<string, string>>;
+          }
+        : null;
       const pageStories =
+        nmsSnapshots?.__NMS_PAGE_STORIES__?.get(pageModel.id) ??
         batchPageStoriesSnapshotRef.current.get(pageModel.id) ??
         (pageModel.id === activePageId
           ? stories
           : loadStoriesForPage(document, pageModel.id));
-      const pageStoryLayouts = composeStoriesIncrementally({
-        stories: pageStories,
+      const pageStoryLayouts = pageModel.id===activePageId && pageStories===stories && !isUrduPage && stories.some(s=>s.compositionSettings.sandbox)
+        ? storyLayouts.filter(({story})=>!story.hidden)
+        : composeStoriesIncrementally({
+        stories: isUrduPage ? [] : pageStories,
         productionView: true,
         cache: exportCompositionCache,
       }).storyLayouts.filter(({ story }) => !story.hidden);
-      const { dataUrl, pageHeight, pageWidth } = await renderDocumentPageToDataUrl(
+      const { dataUrl, pngBytes, pageHeight, pageWidth } = await renderDocumentPageToDataUrl(
         pageModel,
         pageStoryLayouts,
         300,
-        batchPageImageSourcesRef.current.get(pageModel.id),
+        nmsSnapshots?.__NMS_PAGE_IMAGE_SOURCES__?.get(pageModel.id) ?? batchPageImageSourcesRef.current.get(pageModel.id),
+        isUrduPage ? pageStories.filter((story) => !story.hidden) : undefined,
       );
+      if (isUrduPage && pngBytes) {
+        const rendered = await PDFDocument.load(await buildUrduPagePdf(pngBytes, pageWidth, pageHeight));
+        const [page] = await pdfDoc.copyPages(rendered, [0]);
+        pdfDoc.addPage(page);
+        return { added: true };
+      }
       const page = pdfDoc.addPage([pageWidth, pageHeight]);
       const pageImage = await pdfDoc.embedPng(await dataUrlToArrayBuffer(dataUrl));
       page.drawImage(pageImage, { x: 0, y: 0, width: pageWidth, height: pageHeight });
@@ -4243,7 +5183,13 @@ export function EditorCanvas() {
       }).__PAGEMINT_EXPORT_CURRENT_DOCUMENT_PDF;
     };
   });
-  async function exportCurrentPagePdf() {
+  // UI entry points settle a source transaction, then invoke the fresh render's
+  // existing output handler. PDF composition and drawing remain unchanged.
+  const inlineOutput=useRef({whole:exportCurrentPagePdf,single:exportSinglePagePdf,preview:openPagePreview});
+  inlineOutput.current={whole:exportCurrentPagePdf,single:exportSinglePagePdf,preview:openPagePreview};
+  const settleInlineOutput=async()=>{await flushInlineCopy();await new Promise<void>(resolve=>requestAnimationFrame(()=>requestAnimationFrame(()=>resolve())));};
+  async function exportCurrentPagePdf():Promise<void> {
+    if(window.document.querySelector("[data-composed-inline=true]")){await settleInlineOutput();return inlineOutput.current.whole();}
     setWorkspaceHistory((current) => [`Export PDF started for ${document.pages.length || 1} page(s)`, ...current].slice(0, 24));
 
     try {
@@ -4266,7 +5212,8 @@ export function EditorCanvas() {
    * standalone PDF. Requested in the plan under Phase 5 — users want to grab
    * one page without downloading the whole edition.
    */
-  async function exportSinglePagePdf(pageId?: string) {
+  async function exportSinglePagePdf(pageId?: string):Promise<void> {
+    if(window.document.querySelector("[data-composed-inline=true]")){await settleInlineOutput();return inlineOutput.current.single(pageId);}
     const targetId = pageId ?? activePageId;
     const pageModel = document.pages.find((p) => p.id === targetId) ?? activePage;
     if (!pageModel) {
@@ -4448,10 +5395,21 @@ export function EditorCanvas() {
       return;
     }
 
-    let cancelled = false;
-    const plannedPages = parseBatchPlannedPages(getPortalLaunchParam("pageSections"));
-    const languageMode: PageLanguageMode = "hindi";
+      let cancelled = false;
+      const plannedPages = parseBatchPlannedPages(getPortalLaunchParam("pageSections"));
+      const categoryPageNumbers = buildCategoryPageNumberMap(plannedPages);
+      // The dashboard's "सभी पेज बनाएं" now offers Hindi and English, and
+      // sends the publisher's pick as ?language=. Anything else (including
+      // the param being absent, which is every launch that predates those
+      // buttons and every single-page launch) keeps the original Hindi
+      // default, so no existing flow changes behaviour.
+      const languageMode: PageLanguageMode = getLaunchLanguageMode();
     const isCliffDemo3Publisher = isCliffDemo3PublisherSession({
+      publisherId: getPortalLaunchParam("publisherId"),
+      newspaperName: getPortalLaunchParam("newspaperName") || useEditorStore.getState().document.metadata.newspaperName,
+      username: getPortalLaunchParam("username") || getPortalLaunchParam("publisherUsername"),
+    });
+    const isAbsolutePublisher = isAbsolutePublisherSession({
       publisherId: getPortalLaunchParam("publisherId"),
       newspaperName: getPortalLaunchParam("newspaperName") || useEditorStore.getState().document.metadata.newspaperName,
       username: getPortalLaunchParam("username") || getPortalLaunchParam("publisherUsername"),
@@ -4501,6 +5459,97 @@ export function EditorCanvas() {
         fullLedger.normalizedHeadlines.forEach((headline) => batchUsedHeadlinesRef.current.add(headline));
       }
 
+      const absoluteAssignedArticlesByPage = new Map<number, NewswireStory[]>();
+      if (isAbsolutePublisher && !usesPlannerMyNews(plannedPages.find(p => p.page_number === 1))) {
+        const teaserTargets = getAbsoluteTeaserCandidatePages(
+          plannedPages.filter(p => !usesPlannerMyNews(p)),
+          isNewswireCategory,
+          inferCategoryFromSection,
+        );
+        const teaserSlots: AbsoluteFrontTeaserSlot[] = [];
+        for (const target of teaserTargets) {
+          if (cancelled) {
+            return;
+          }
+          const live = await fetchLiveNewswireOnce(target.category, languageMode, 12);
+          const picked = (live ?? []).find((article) =>
+            article.imageUrl &&
+            article.headline &&
+            !isArticleUsed(article, batchUsedArticleIdsRef.current, batchUsedHeadlinesRef.current) &&
+            !teaserSlots.some((slot) => slot.articleId === article.id),
+          );
+          if (!picked) {
+            continue;
+          }
+
+          const slot = toAbsoluteFrontTeaserSlot(picked, target.pageNumber, target.category);
+          teaserSlots.push(slot);
+          absoluteAssignedArticlesByPage.set(target.pageNumber, [
+            ...(absoluteAssignedArticlesByPage.get(target.pageNumber) ?? []),
+            picked,
+          ]);
+          batchUsedArticleIdsRef.current.add(picked.id);
+          batchUsedHeadlinesRef.current.add(normalizeHeadlineKey(picked.headline));
+        }
+
+        useEditorStore.getState().setAbsoluteFrontTeaserSlots(teaserSlots);
+      }
+
+      // The skybox front page's top row promises "full story on page N". In a
+      // batch run every page is produced here, so the promise is kept the
+      // strongest way available: the teased story is held back from the front
+      // page's own fill and handed to its target page instead, exactly like
+      // the Absolute reservation above. Without this the cross-page dedup
+      // guarantees the opposite -- a story spent on the front is the one story
+      // its target page can never carry.
+      const skyboxFrontTemplateId =
+        getPortalLaunchParam("publisherId") === YOUTH_UPDATE_PUBLISHER_ID
+          ? YOUTH_UPDATE_FRONT_TEMPLATE_ID
+          : BATCH_FRONT_PAGE_TEMPLATE_IDS[frontTemplateIndex % BATCH_FRONT_PAGE_TEMPLATE_IDS.length];
+      let skyboxTeaserArticles: NewswireStory[] = [];
+      let skyboxTeaserPageByArticleId: Record<string, number> = {};
+      if (skyboxFrontTemplateId === SKYBOX_TEMPLATE_ID && !usesPlannerMyNews(plannedPages.find(p => p.page_number === 1))) {
+        const allTargets = getFrontTeaserCandidatePages(
+          plannedPages.filter(p => !usesPlannerMyNews(p)),
+          isNewswireCategory,
+          inferCategoryFromSection,
+          Math.max(SKYBOX_TEASER_SLOT_COUNT * 3, plannedPages.length * 2),
+        );
+        const shuffledTargets = shuffleNewswireStories(allTargets);
+        const fetchedTargets: typeof allTargets = [];
+        const candidatesByCategory: Record<string, NewswireStory[]> = {};
+        for (const target of shuffledTargets) {
+          if (cancelled) {
+            return;
+          }
+          if (fetchedTargets.length >= Math.min(shuffledTargets.length, SKYBOX_TEASER_SLOT_COUNT + 3)) {
+            break;
+          }
+          if (candidatesByCategory[target.category]) continue;
+          const live = await fetchLiveNewswireOnce(target.category, languageMode, 16);
+          candidatesByCategory[target.category] = (live ?? []).filter(
+            (article) =>
+              hasUsableTeaserImage(article) &&
+              !isArticleUsed(article, batchUsedArticleIdsRef.current, batchUsedHeadlinesRef.current),
+          );
+          fetchedTargets.push(target);
+        }
+
+        // A batch run owns the whole issue, so nothing is on any page yet --
+        // every teaser is a fresh reservation and the ledger read is skipped.
+        const entries = planSkyboxTeasers({ targets: fetchedTargets, ledger: [], candidatesByCategory });
+        skyboxTeaserArticles = entries.map((entry) => entry.article);
+        skyboxTeaserPageByArticleId = buildTeaserPageByArticleId(entries);
+        for (const entry of entries) {
+          absoluteAssignedArticlesByPage.set(entry.pageNumber, [
+            ...(absoluteAssignedArticlesByPage.get(entry.pageNumber) ?? []),
+            entry.article,
+          ]);
+          batchUsedArticleIdsRef.current.add(entry.article.id);
+          batchUsedHeadlinesRef.current.add(normalizeHeadlineKey(entry.article.headline));
+        }
+      }
+
       // PortalLaunchBootstrap's own publisher-profile fetch (which fills
       // usePublisherEditorialAuthorStore AND applies the publisher's own
       // front/inside header artwork -- see `hydrated`'s doc comment there)
@@ -4522,9 +5571,11 @@ export function EditorCanvas() {
 
       const buildOptions = (templateId: TemplateId, pageKind: NewswireImportOptions["pageKind"]): NewswireImportOptions => {
         const preset = pickBatchPalette();
+        const insideHeaderHeightOverridePt = getPublisherInsideHeaderHeightOverride(getPortalLaunchParam("publisherId"));
         return {
           templateId,
           pageKind,
+          insideHeaderHeightOverridePt,
           languageMode,
           bylineName: "",
           colouredHeadings: false,
@@ -4536,6 +5587,8 @@ export function EditorCanvas() {
           subheadingStyle: getPaletteSubheadingStyle(preset, BATCH_PALETTE_BACKGROUND_OPACITY),
           bodyAlignment: "justify",
           professionalJustification: true,
+          categoryPageNumbers,
+          skyboxTeaserPageByArticleId,
           editorialAuthorDefaults: pageKind === "editorial"
             ? usePublisherEditorialAuthorStore.getState().defaults
             : null,
@@ -4587,7 +5640,8 @@ export function EditorCanvas() {
         // category) or the all-7-category Mixed fallback.
         const plannedCategoriesRaw = planned?.categories ?? [];
         const plannedCategory = planned?.category;
-        const useNmsBundle = shouldUseNmsBundleFeed({
+        const myNewsPage = usesPlannerMyNews(planned);
+        const useNmsBundle = myNewsPage || planned?.layout === CLIFF_DUAL_SECTION_ID ? false : shouldUseNmsBundleFeed({
           isCliffDemo3: isCliffDemo3Publisher,
           isFrontPage: isFront,
           plannedCategories: plannedCategoriesRaw,
@@ -4602,7 +5656,7 @@ export function EditorCanvas() {
           : explicitCategories[0]
             || (plannedCategory && isNewswireCategory(plannedCategory) ? plannedCategory : null)
             || inferCategoryFromSection(planned?.section ?? "");
-        const categoryLabel = useNmsBundle
+        const categoryLabel = myNewsPage ? "My News" : useNmsBundle
           ? CLIFFDEMO3_NMS_CATEGORY
           : explicitCategories.length > 1 ? explicitCategories.join(" + ") : specificCategory ?? "Mixed";
 
@@ -4657,35 +5711,55 @@ export function EditorCanvas() {
           // templates (see YouthUpdateConfig.ts). Every other publisher keeps
           // the existing front rotation and inside-page picker unchanged.
           const isYouthUpdatePublisher = getPortalLaunchParam("publisherId") === YOUTH_UPDATE_PUBLISHER_ID;
+          // A design the publisher chose for THIS page in portal Settings.
+          // Checked after the Youth UPDATE branch on purpose: their
+          // publisher-exclusive templates still win, exactly as before.
+          const chosenTemplateId = resolveChosenBatchTemplate(planned?.layout, isFront);
           const templateId: TemplateId = isFront
             ? isYouthUpdatePublisher
               ? YOUTH_UPDATE_FRONT_TEMPLATE_ID
-              : BATCH_FRONT_PAGE_TEMPLATE_IDS[frontTemplateIndex % BATCH_FRONT_PAGE_TEMPLATE_IDS.length]
+              : chosenTemplateId
+                ?? BATCH_FRONT_PAGE_TEMPLATE_IDS[frontTemplateIndex % BATCH_FRONT_PAGE_TEMPLATE_IDS.length]
             : isYouthUpdatePublisher
               ? YOUTH_UPDATE_INSIDE_TEMPLATE_IDS[(index - 1) % YOUTH_UPDATE_INSIDE_TEMPLATE_IDS.length]
-              : pickInsideTemplateId(batchUsedTemplateIdsRef.current);
+              : chosenTemplateId ?? pickInsideTemplateId(batchUsedTemplateIdsRef.current);
           if (!isFront) {
             batchUsedTemplateIdsRef.current.add(templateId);
           }
           const templateStoryCount = TEMPLATE_REGISTRY[templateId]?.storyCount ?? (isFront ? 8 : 6);
           const options = buildOptions(templateId, isFront ? "front" : "inside");
+          if (templateId === CLIFF_DUAL_SECTION_ID) options.sectionCategories = validateCliffSectionCategories(explicitCategories);
 
-          const manualArticles = await fetchManualArticlesForPage(index + 1, categoryLabel);
+          const manualArticles = myNewsPage ? [] : await fetchManualArticlesForPage(index + 1, categoryLabel);
           if (cancelled) {
             return;
           }
+          // The skybox's four reserved teasers are the front page's first four
+          // slots (template story numbers 1-4 are its top row), so they lead
+          // the merge; every other page takes whatever was reserved for it.
+          const skyboxFrontTeasers =
+            !myNewsPage && isFront && templateId === SKYBOX_TEMPLATE_ID ? skyboxTeaserArticles : [];
+          const absoluteAssignedArticles = myNewsPage ? [] : isFront
+            ? skyboxFrontTeasers
+            : absoluteAssignedArticlesByPage.get(index + 1) ?? [];
 
           // Strict rule: never use the deterministic preloaded pool for a
           // news page — every article here comes from a live category API.
           // Manual articles fill their own guaranteed slots first; the wire
           // feed only needs to cover what's left.
-          const remaining = Math.max(0, templateStoryCount - manualArticles.length);
+          const remaining = Math.max(0, templateStoryCount - manualArticles.length - absoluteAssignedArticles.length);
 
           try {
             let freshLive: NewswireStory[] = [];
 
             if (remaining > 0) {
-              if (useNmsBundle) {
+              if (myNewsPage) {
+                freshLive = (await loadPlannerMyNews(planned!, useEditorStore.getState().document.settings?.urduMode ? "urdu" : languageMode)).filter(a => !isArticleUsed(a, batchUsedArticleIdsRef.current, batchUsedHeadlinesRef.current));
+                if (freshLive.length < remaining) throw new Error(`Only ${freshLive.length} unused My News stories match page ${index + 1}; ${remaining} are needed. Submit more stories or choose fewer boxes.`);
+              } else if (templateId === CLIFF_DUAL_SECTION_ID) {
+                const sections = await Promise.all(options.sectionCategories!.map(c => fetchLiveNewswireOnce(c as NewswireCategory, languageMode, 18)));
+                freshLive = sections.flatMap(pool => pool ?? []).filter(a => !isArticleUsed(a, batchUsedArticleIdsRef.current, batchUsedHeadlinesRef.current));
+              } else if (useNmsBundle) {
                 const overfetchLimit = 80;
                 const primaryLive = await fetchLiveNewswireOnce(CLIFFDEMO3_NMS_CATEGORY, languageMode, overfetchLimit);
                 if (cancelled) {
@@ -4768,7 +5842,7 @@ export function EditorCanvas() {
               // page with a few cross-category live stories mixed in.
               // cliffdemo3 NMS inside pages stay on the stored bundle only — mixing
               // National/Sports/etc. would undo an explicit "NMS Bundle" Settings pick.
-              if (freshLive.length < remaining && !useNmsBundle) {
+              if (freshLive.length < remaining && !myNewsPage && !useNmsBundle && templateId !== CLIFF_DUAL_SECTION_ID) {
                 const stillNeeded = remaining - freshLive.length;
                 const mixedIn = await fetchLiveArticlesFromOtherCategories(
                   specificCategory ?? "",
@@ -4789,8 +5863,38 @@ export function EditorCanvas() {
             // than the template's ideal count — a thin page is still real
             // news. Only a genuinely empty page (nothing manual, nothing
             // live anywhere) counts as a failure for this page.
-            const wireArticles = freshLive.slice(0, remaining);
-            const merged = [...manualArticles, ...wireArticles];
+            let frontTeasersForMerge = skyboxFrontTeasers;
+            let liveArticlesForMerge = freshLive;
+            if (isFront && templateId === SKYBOX_TEMPLATE_ID && frontTeasersForMerge.length < SKYBOX_TEASER_SLOT_COUNT) {
+              const usedTeaserIds = new Set(frontTeasersForMerge.map((article) => article.id));
+              const usedTeaserHeadlines = new Set(frontTeasersForMerge.map((article) => normalizeHeadlineKey(article.headline)));
+              const supplement = liveArticlesForMerge
+                .filter(
+                  (article) =>
+                    hasUsableTeaserImage(article) &&
+                    !usedTeaserIds.has(article.id) &&
+                    !usedTeaserHeadlines.has(normalizeHeadlineKey(article.headline)),
+                )
+                .slice(0, SKYBOX_TEASER_SLOT_COUNT - frontTeasersForMerge.length);
+              if (supplement.length > 0) {
+                const supplementIds = new Set(supplement.map((article) => article.id));
+                frontTeasersForMerge = [...frontTeasersForMerge, ...supplement];
+                liveArticlesForMerge = liveArticlesForMerge.filter((article) => !supplementIds.has(article.id));
+              }
+            }
+            const effectiveRemaining = isFront && templateId === SKYBOX_TEMPLATE_ID
+              ? Math.max(0, templateStoryCount - manualArticles.length - frontTeasersForMerge.length)
+              : remaining;
+            const wireArticles = liveArticlesForMerge.slice(0, effectiveRemaining);
+            // Teasers must own the skybox's top row, so on that front page
+            // they lead even a manual article -- those four slots render only
+            // a category, headline and page number, so a manual story placed
+            // there would lose its body entirely.
+            const merged = templateId === CLIFF_DUAL_SECTION_ID
+              ? [...assignCliffSectionArticles([...manualArticles, ...absoluteAssignedArticles, ...freshLive], options.sectionCategories!).values()]
+              : frontTeasersForMerge.length > 0
+              ? [...frontTeasersForMerge, ...manualArticles, ...wireArticles]
+              : [...manualArticles, ...absoluteAssignedArticles, ...wireArticles];
             if (merged.length === 0) {
               throw new Error("No live news articles could be found for this page.");
             }
@@ -4886,7 +5990,7 @@ export function EditorCanvas() {
           batchPageStoriesSnapshotRef.current.get(pageModel.id) ??
           (pageModel.id === activePageId ? stories : loadStoriesForPage(document, pageModel.id));
         const pageStoryLayouts = composeStoriesIncrementally({
-          stories: pageStories,
+          stories: isUrduPage ? [] : pageStories,
           productionView: true,
           cache: batchCompositionCacheRef.current,
         }).storyLayouts.filter(({ story }) => !story.hidden);
@@ -4895,6 +5999,7 @@ export function EditorCanvas() {
           pageStoryLayouts,
           150,
           batchPageImageSourcesRef.current.get(pageModel.id),
+          isUrduPage ? pageStories.filter((story) => !story.hidden) : undefined,
         );
 
         if (cancelled) {
@@ -4997,7 +6102,8 @@ export function EditorCanvas() {
    * drifted before — routing the preview through the export's own code is
    * what makes it trustworthy rather than a second guess.
    */
-  async function openPagePreview() {
+  async function openPagePreview():Promise<void> {
+    if(window.document.querySelector("[data-composed-inline=true]")){await settleInlineOutput();return inlineOutput.current.preview();}
     if (pagePreview?.status === "loading") {
       return;
     }
@@ -5018,8 +6124,10 @@ export function EditorCanvas() {
         throw new Error("No active page to preview.");
       }
 
-      const pageStoryLayouts = composeStoriesIncrementally({
-        stories,
+      const pageStoryLayouts = !isUrduPage && stories.some(s=>s.compositionSettings.sandbox)
+        ? storyLayouts.filter(({story})=>!story.hidden)
+        : composeStoriesIncrementally({
+        stories: isUrduPage ? [] : stories,
         productionView: true,
         cache: new Map(),
       }).storyLayouts.filter(({ story }) => !story.hidden);
@@ -5028,6 +6136,8 @@ export function EditorCanvas() {
         pageModel,
         pageStoryLayouts,
         150,
+        undefined,
+        isUrduPage ? visibleUrduStories : undefined,
       );
 
       setPagePreview({ status: "ready", dataUrl, pageWidth, pageHeight });
@@ -5098,6 +6208,10 @@ export function EditorCanvas() {
 
   const contentBounds = useMemo(
     () => {
+      if (referencePageMaster) return {
+        x:referencePageMaster.contentX*72,y:referencePageMaster.contentY*72,
+        width:referencePageMaster.contentWidth*72,height:referencePageMaster.contentHeight*72,
+      };
       const baseY = toPoints(pageSetupDraft.marginTop);
       const baseBottom = toPoints(pageMaster.height - pageSetupDraft.marginBottom);
       const reservedBounds = activePage ? resolveHeaderReservedContentBounds(document, activePage.id) : null;
@@ -5113,6 +6227,7 @@ export function EditorCanvas() {
     [
       activePage,
       document,
+      referencePageMaster,
       pageSetupDraft.marginBottom,
       pageSetupDraft.marginLeft,
       pageSetupDraft.marginRight,
@@ -5128,8 +6243,12 @@ export function EditorCanvas() {
     [pageSetupDraft.columns, visibleStoryLayouts],
   );
   const columns = useMemo(
-    () =>
-      createColumnGrid({
+    () => {
+      if (referencePageMaster) return createColumnGrid({
+        pageWidth:referencePageMaster.width*72,contentX:referencePageMaster.contentX*72,
+        contentWidth:referencePageMaster.contentWidth*72,columnCount:8,gutter:referencePageMaster.gutter*72,
+      });
+      return createColumnGrid({
         pageWidth: pageMaster.width,
         contentX: pageSetupDraft.marginLeft,
         contentWidth: Math.max(1, pageMaster.width - pageSetupDraft.marginLeft - pageSetupDraft.marginRight),
@@ -5139,14 +6258,15 @@ export function EditorCanvas() {
         ...column,
         x: toPoints(column.x),
         width: toPoints(column.width),
-      })),
-    [effectivePageSetupColumns, pageSetupDraft.gutter, pageSetupDraft.marginLeft, pageSetupDraft.marginRight],
+      }));
+    },
+    [effectivePageSetupColumns, pageSetupDraft.gutter, pageSetupDraft.marginLeft, pageSetupDraft.marginRight,referencePageMaster],
   );
   const frameLayoutContext = useMemo(
     () =>
       createFrameLayoutContext({
-        pageWidth: NEWSPAPER_PAGE.width,
-        pageHeight: NEWSPAPER_PAGE.height,
+        pageWidth: bhopalSheet.width,
+        pageHeight: bhopalSheet.height,
         contentBounds,
         columns,
         frames: stories.map((story) => ({
@@ -5163,12 +6283,13 @@ export function EditorCanvas() {
         allowOutsidePage: false,
         collisionMode: "warn",
       }),
-    [baselineSnap, baselineSpacing, columns, contentBounds, stories],
+    [baselineSnap, baselineSpacing, columns, contentBounds, stories,bhopalSheet.width,bhopalSheet.height],
   );
   const editorialSeparatorLines = useMemo(
     () => {
+      if (isShabdPage1Layout || isShabdPage8Layout || isShabdPage7Layout || isShabdPage6Layout || isShabdPage5Layout || isShabdPage4Layout || isShabdPage3Layout || isShabdPage2Layout || isBhopalPage2Layout || isSwadeshPage3Layout || isSwadeshPage4Layout || isSwadeshPage5Layout || isSwadeshPage6Layout || isSwadeshPage7Layout || isSwadeshPage8Layout || isSwadeshPage1Layout) return [];
       const borderedStoryEdges = getBorderedStoryEdges(storyLayouts);
-      const clipped = clipEditorialSeparators(getEditorialSeparatorLines(storyLayouts, contentBounds.width), borderedStoryEdges);
+      const clipped = clipEditorialSeparators(getEditorialSeparatorLines(storyLayouts, contentBounds.width, pageType !== "front" && pageType !== "editorial"), borderedStoryEdges);
       if (isYouthUpdateFrontLayout) {
         return removeSeparatorsNearYouthUpdateBlueRules(clipped, youthUpdateRightDividers);
       }
@@ -5179,12 +6300,35 @@ export function EditorCanvas() {
     },
     [
       storyLayouts,
+      pageType,
       contentBounds.width,
+      isBhopalPage2Layout,
+      isSwadeshPage3Layout,
+      isSwadeshPage5Layout,
+      isSwadeshPage6Layout,
+      isSwadeshPage1Layout,
+      isShabdPage2Layout,
+      isShabdPage3Layout,
+      isShabdPage4Layout,
+      isShabdPage5Layout,
+      isShabdPage6Layout,
+      isShabdPage7Layout,
+      isShabdPage8Layout,
+      isShabdPage1Layout,
+      isSwadeshPage8Layout,
+      isSwadeshPage7Layout,
+      isSwadeshPage4Layout,
       isYouthUpdateFrontLayout,
       isYouthUpdateInsideLayout,
       youthUpdateRightDividers,
       youthUpdateInsideRightDividers,
     ],
+  );
+  const insideArticleBorders = useMemo(
+    () => getInsideArticleBorders(
+      visibleStoryLayouts, pageType !== "front" && pageType !== "editorial",
+    ),
+    [visibleStoryLayouts, pageType],
   );
   const pageDiagnostics = useMemo(
     () =>
@@ -5298,9 +6442,18 @@ export function EditorCanvas() {
     }
 
     const { articleData } = story;
+    const semanticCopy=story.compositionSettings.sandbox?.semanticFrame?.children.find(c=>c.role===objectType)?.override;
+    if(semanticCopy!==undefined)return semanticCopy;
+    if (isReferenceTextObject(objectType)) {
+      const layout = storyLayouts.find(item => item.story.id === storyId)?.layout;
+      return layout ? getReferenceTextContent(articleData, layout, objectType) : null;
+    }
+
+
+    if (objectType === "body" && isReferenceTemplate(story.compositionSettings.editorialTemplateId)) return getReferenceMainContent(articleData, storyLayouts.find(item => item.story.id === storyId)?.layout);
 
     if (objectType === "headline" || objectType === "subheadline" || objectType === "body") {
-      return articleData[objectType];
+      return isReferenceTemplate(story.compositionSettings.editorialTemplateId) && !articleData.referenceEdits?.fields.includes(`data.${objectType}`) ? storyLayouts.find(item => item.story.id === storyId)?.layout[objectType]?.text ?? richTextToPlainText(articleData[objectType]) : articleData[objectType];
     }
 
     if (objectType === "caption") {
@@ -5320,17 +6473,24 @@ export function EditorCanvas() {
     }
 
     if (objectType === "kicker" || objectType === "strap") {
-      return articleData[objectType].text;
+      const layout = storyLayouts.find(item => item.story.id === storyId)?.layout;
+      return isReferenceTemplate(story.compositionSettings.editorialTemplateId) && !articleData.referenceEdits?.fields.includes(`data.${objectType}`) ? layout?.[objectType]?.textBlock.text ?? articleData[objectType].text : articleData[objectType].text;
     }
 
     return null;
-  }, [stories]);
+  }, [stories, storyLayouts]);
 
   const updateObjectRichContent = useCallback(
     (objectType: EditorObjectType, content: RichTextContent) => {
       const story = selectedStoryLayout?.story;
 
       if (!story) {
+        return;
+      }
+
+      const referenceIndex = referenceTextIndex(objectType);
+      if (isReferenceTextObject(objectType)) {
+        updateSelectedStoryArticleData("referenceEdits", withReferenceObject(story.articleData, objectType, { content }));
         return;
       }
 
@@ -5410,6 +6570,12 @@ export function EditorCanvas() {
   const updateSelectedFrameStyle = useCallback(
     (style: Partial<ObjectContainerStyle>) => {
       const story = selectedStoryLayout?.story;
+      const referenceIndex = referenceTextIndex(selectedObjectType);
+      if (story && isReferenceTextObject(selectedObjectType)) {
+        const previous = getReferenceTextEdit(story.articleData, selectedObjectType)?.frame;
+        updateSelectedStoryArticleData("referenceEdits", withReferenceObject(story.articleData, selectedObjectType, { frame: { ...previous, ...style } }));
+        return;
+      }
       const frameStyleKey = objectFrameStyleKeys[selectedObjectType];
 
       if (!story || !frameStyleKey) {
@@ -5437,6 +6603,12 @@ export function EditorCanvas() {
         return;
       }
 
+      const referenceIndex = referenceTextIndex(selectedObjectType);
+      if (isReferenceTextObject(selectedObjectType)) {
+        const previous = getReferenceTextEdit(story.articleData, selectedObjectType)?.style;
+        updateSelectedStoryArticleData("referenceEdits", withReferenceObject(story.articleData, selectedObjectType, { style: { ...previous, align: alignment } }));
+        return;
+      }
       updateSelectedStoryArticleData("typography", {
         ...story.articleData.typography,
         ...setObjectAlignment(story.articleData.typography, selectedObjectType, alignment),
@@ -5500,6 +6672,17 @@ export function EditorCanvas() {
     }
 
     if (!selectedStoryId || !selectedStoryLayout) {
+      return;
+    }
+
+    const referenceIndex = referenceTextIndex(selectedObjectType);
+    const referenceKey = referenceImageKey(selectedObjectType);
+    if (isReferenceTextObject(selectedObjectType)) {
+      updateSelectedStoryArticleData("referenceEdits", withReferenceObject(selectedStoryLayout.story.articleData, selectedObjectType, { content: "" }));
+      return;
+    }
+    if (referenceKey) {
+      updateSelectedStoryArticleData("referenceEdits", withReferenceImage(selectedStoryLayout.story.articleData, referenceKey, { hidden: true }));
       return;
     }
 
@@ -5892,9 +7075,17 @@ export function EditorCanvas() {
 
   const handleRequestImageReplace = useCallback(
     (storyId: string, clientX: number, clientY: number) => {
-      setImageReplacePopup({ storyId, target: "photo", x: clientX, y: clientY });
+      const referenceKey = referenceImageKey(useEditorStore.getState().selectedObjectType);
+      setImageReplacePopup({ storyId, target: referenceKey ? "reference-photo" : "photo", referenceKey: referenceKey ?? undefined, x: clientX, y: clientY });
     },
     [],
+  );
+
+  const handleImageCropChange = useCallback(
+    (storyId: string, crop: ImageCropTransform) => {
+      updateStoryImageCrop(storyId, crop);
+    },
+    [updateStoryImageCrop],
   );
 
   const handleRequestPortraitReplace = useCallback(
@@ -5972,6 +7163,15 @@ export function EditorCanvas() {
         return;
       }
 
+      if (target.target === "reference-photo" && target.referenceKey) {
+        const current = useEditorStore.getState().stories.find(s => s.id === target.storyId);
+        if (current) {
+          selectStory(target.storyId);
+          updateSelectedStoryArticleData("referenceEdits", withReferenceImage(current.articleData, target.referenceKey, { source: descriptor.source, hidden: false }));
+        }
+        return;
+      }
+
       if (target.target === "portrait") {
         // The rail portrait is a plain URL field on the story's article data,
         // not an asset-store entry — same field the wizard's own upload sets.
@@ -6013,82 +7213,12 @@ export function EditorCanvas() {
 
       selectObject(storyId, objectType);
 
-      if (objectType === "headline" || objectType === "subheadline" || objectType === "body") {
-        updateSelectedStoryArticleData(objectType, text);
-        return;
-      }
-
-      if (objectType === "caption") {
-        updateSelectedStoryArticleData("caption", {
-          ...story.articleData.caption,
-          text,
-        });
-        return;
-      }
-
-      if (objectType === "credit") {
-        updateSelectedStoryArticleData("caption", {
-          ...story.articleData.caption,
-          creditText: text,
-        });
-        return;
-      }
-
-      if (objectType === "source") {
-        updateSelectedStoryArticleData("caption", {
-          ...story.articleData.caption,
-          source: text,
-        });
-        return;
-      }
-
-      if (objectType === "pullQuote") {
-        updateSelectedStoryArticleData("pullQuote", {
-          ...story.articleData.pullQuote,
-          text,
-        });
-        return;
-      }
-
-      if (objectType === "factBoxHeading") {
-        updateSelectedStoryArticleData("factBox", {
-          ...story.articleData.factBox,
-          headline: text,
-        });
-        return;
-      }
-
-      if (objectType === "factBoxContent") {
-        updateSelectedStoryArticleData("factBox", {
-          ...story.articleData.factBox,
-          bullets: text.split(/\n+/u).filter(Boolean),
-        });
-        return;
-      }
-
-      if (objectType === "kicker" || objectType === "strap") {
-        updateSelectedStoryArticleData(objectType, {
-          ...story.articleData[objectType],
-          text,
-        });
-        return;
-      }
-
-      if (objectType === "byline") {
-        updateSelectedStoryArticleData("author", text);
-        return;
-      }
-
-      if (objectType === "location") {
-        updateSelectedStoryArticleData("location", text);
-        return;
-      }
-
-      if (objectType === "editorName") {
-        updateSelectedStoryArticleData("editorName", text);
-      }
+      const layout=storyLayouts.find(item=>item.story.id===storyId)?.layout;
+      if(!layout)return;
+      const patch=inlineArticleChange(story,layout,objectType,text);
+      if(patch)updateSelectedStoryArticleData(patch.key,patch.value);
     },
-    [selectObject, stories, updateSelectedStoryArticleData],
+    [selectObject, stories, storyLayouts, updateSelectedStoryArticleData],
   );
 
   const getObjectText = useCallback((storyId: string, objectType: EditorObjectType) => {
@@ -6099,9 +7229,16 @@ export function EditorCanvas() {
     }
 
     const { articleData } = story;
+    if (isReferenceTextObject(objectType)) {
+      const layout = storyLayouts.find(item => item.story.id === storyId)?.layout;
+      return layout ? richTextToPlainText(getReferenceTextContent(articleData, layout, objectType)) : null;
+    }
+
+
+    if (objectType === "body" && isReferenceTemplate(story.compositionSettings.editorialTemplateId)) return richTextToPlainText(getReferenceMainContent(articleData, storyLayouts.find(item => item.story.id === storyId)?.layout));
 
     if (objectType === "headline" || objectType === "subheadline" || objectType === "body") {
-      return richTextToPlainText(articleData[objectType]);
+      return isReferenceTemplate(story.compositionSettings.editorialTemplateId) && !articleData.referenceEdits?.fields.includes(`data.${objectType}`) ? storyLayouts.find(item => item.story.id === storyId)?.layout[objectType]?.text ?? richTextToPlainText(articleData[objectType]) : richTextToPlainText(articleData[objectType]);
     }
 
     if (objectType === "caption") {
@@ -6129,7 +7266,8 @@ export function EditorCanvas() {
     }
 
     if (objectType === "kicker" || objectType === "strap") {
-      return richTextToPlainText(articleData[objectType].text);
+      const layout = storyLayouts.find(item => item.story.id === storyId)?.layout;
+      return isReferenceTemplate(story.compositionSettings.editorialTemplateId) && !articleData.referenceEdits?.fields.includes(`data.${objectType}`) ? layout?.[objectType]?.textBlock.text ?? richTextToPlainText(articleData[objectType].text) : richTextToPlainText(articleData[objectType].text);
     }
 
     if (objectType === "byline") {
@@ -6145,7 +7283,7 @@ export function EditorCanvas() {
     }
 
     return null;
-  }, [stories]);
+  }, [stories, storyLayouts]);
 
   const getObjectTextStyle = useCallback(
     (storyId: string, objectType: EditorObjectType): ArticleTextStyle | null => {
@@ -6156,6 +7294,9 @@ export function EditorCanvas() {
       }
 
       const { layout } = found;
+      const referenceIndex = referenceTextIndex(objectType);
+      if (isReferenceTextObject(objectType)) return getReferenceObjectBlock(layout, objectType)?.style ?? null;
+
 
       switch (objectType) {
         case "headline":
@@ -6220,7 +7361,8 @@ export function EditorCanvas() {
       selectObject(storyId, objectType, bounds);
       setEditingMode("text");
       setCaretPosition(currentText.length);
-      setSelectedRichTextRange({ start: 0, end: currentText.length });
+      setSelectedRichTextRange({start:0,end:currentText.length});
+      if (isReferenceTemplate(stories.find(story => story.id === storyId)?.compositionSettings.editorialTemplateId)) setReferenceInspectorOpen(true);
       setInlineEditSession({
         storyId,
         objectType,
@@ -6232,6 +7374,7 @@ export function EditorCanvas() {
     },
     [
       activePageId,
+      stories,
       document.frames,
       getObjectTextStyle,
       getObjectText,
@@ -6245,6 +7388,7 @@ export function EditorCanvas() {
 
   useEffect(() => {
     const handleKeyDown = (event: KeyboardEvent) => {
+      if (window.document.getElementById("pagemint-sandbox")) return;
       const target = event.target as HTMLElement | null;
       const tagName = target?.tagName;
       const isFormField =
@@ -6783,12 +7927,36 @@ export function EditorCanvas() {
     setSelectedRichTextRange(null);
   }, [setCaretPosition, setEditingMode, setSelectedRichTextRange]);
 
+  const inlineHorizontalScale = selectedStoryLayout && isReferenceTemplate(selectedStoryLayout.story.compositionSettings.editorialTemplateId) ? (step:number, start:number, end:number, copy?:string) => {
+            const session = inlineEditSession;
+            if(!session)return;
+            const original = getObjectRichContent(session.storyId, session.objectType);
+            if (original === null) return;
+            const content = replaceReferencePlainText(original, copy??session.value);
+            const spans = normalizeRichText(content).spans;
+            let position = 0;
+            const current = spans.find(span => { position += span.text.length; return position > start; });
+            const percent = Math.max(25, Math.min(400, (current?.horizontalScale ?? 100) + step));
+            updateObjectRichContent(session.objectType, applyStyleToRange(content, start, end > start ? end : (copy??session.value).length, { horizontalScale: percent }));
+            if (session.objectType === "body") {
+              const fresh = useEditorStore.getState().stories.find(story => story.id === session.storyId);
+              const first = selectedStoryLayout.layout.body.columns.find(column => (!column.referenceStreamKey || column.referenceStreamKey === "main") && column.lines.length)?.lines[0];
+              if (fresh && first) updateSelectedStoryArticleData("referenceEdits", {
+                ...(fresh.articleData.referenceEdits ?? { version: 1, fields: [] }),
+                horizontalScaleFontSize: { ...fresh.articleData.referenceEdits?.horizontalScaleFontSize, body: first.style.fontSize },
+              });
+            }
+            setInlineEditSession(current => current ? { ...current, originalValue: current.value } : current);
+          } : undefined;
+
   const propertiesPanel = selectedStoryLayout ? (
     <ArticleInspectorPanel
       articleData={selectedStoryLayout.story.articleData}
+      referenceLayout={isReferenceTemplate(selectedStoryLayout.story.compositionSettings.editorialTemplateId) ? selectedStoryLayout.layout : undefined}
       compositionSettings={selectedStoryLayout.story.compositionSettings}
       metrics={selectedStoryLayout.layout.metrics}
       storyId={selectedStoryLayout.story.id}
+      templateStoryNumber={selectedStoryLayout.story.templateStoryNumber}
       interactionMode={editingMode === "text" || selectedObjects.length > 0 ? "content" : "frame"}
       breadcrumb={inspectorBreadcrumb}
       frameSummary={inspectorFrameSummary ?? undefined}
@@ -6814,9 +7982,11 @@ export function EditorCanvas() {
         wrapTextOffset: selectedStoryLayout.story.wrapTextOffset,
       }}
       typographySettings={{
-        headlineFontSize: selectedStoryLayout.story.headlineFontSize,
-        subheadlineFontSize: selectedStoryLayout.story.subheadlineFontSize,
-        bodyFontSize: selectedStoryLayout.story.bodyFontSize,
+        headlineFontFamily: selectedStoryLayout.story.headlineFontFamily,
+        fontSizeOverrides: selectedStoryLayout.story.fontSizeOverrides,
+        headlineFontSize: selectedStoryLayout.story.fontSizeOverrides?.headline ?? selectedStoryLayout.layout.headline.style.fontSize,
+        subheadlineFontSize: selectedStoryLayout.story.fontSizeOverrides?.subheadline ?? selectedStoryLayout.layout.subheadline.style.fontSize,
+        bodyFontSize: selectedStoryLayout.story.fontSizeOverrides?.body ?? selectedStoryLayout.layout.body.columns.find(column => (column.referenceStreamKey === "main" || !column.referenceStreamKey) && column.lines.length > 0)?.lines[0]?.style.fontSize ?? selectedStoryLayout.story.bodyFontSize,
         headlineLineHeight: selectedStoryLayout.story.headlineLineHeight,
         subheadlineLineHeight: selectedStoryLayout.story.subheadlineLineHeight,
         bodyLineHeight: selectedStoryLayout.story.bodyLineHeight,
@@ -6999,6 +8169,7 @@ export function EditorCanvas() {
 
   return (
     <main
+      data-quick-workspace="wizard"
       className={`editor-shell has-story-manager${selectedStoryLayout ? " has-inspector" : ""}`}
       ref={containerRef}
     >
@@ -7045,7 +8216,24 @@ export function EditorCanvas() {
           {leftWorkspacePanels.frames}
         </section>
         <section className="publisher-focused-center" aria-hidden="true" />
-        <section className="publisher-focused-actions" aria-label="Page actions">
+        <section className={`publisher-focused-actions${referencePageMaster ? " has-reference-controls" : ""}`} aria-label="Page actions">
+          <button type="button" className="publisher-action-button text-formatting" data-tour="editor-text-formatting"
+            aria-label="Font and size" aria-expanded={textFormattingOpen} disabled={stories.length === 0}
+            onClick={() => {
+              if (!textFormattingOpen) {
+                const story = selectedStoryLayout?.story ?? stories[0];
+                if (story) selectObject(story.id, ["headline", "body"].includes(selectedObjectType) ? selectedObjectType : "headline");
+                setReferenceInspectorOpen(false);
+              }
+              setTextFormattingOpen(open => !open);
+            }}><Type size={20} /><span>Font / Size</span></button>
+          {referencePageMaster ? <button type="button" className="publisher-action-button" data-tour="reference-edit-article" onClick={() => {
+            setTextFormattingOpen(false);
+            const story = selectedStoryLayout?.story ?? stories[0];
+            if (story && selectedObjects.length === 0) selectObject(story.id, "headline");
+            setReferenceInspectorOpen(open => !open);
+          }}><Type size={22} /><span>बॉक्स संपादित करें</span></button> : null}
+
           <button
             type="button"
             className="publisher-action-button home"
@@ -7067,6 +8255,8 @@ export function EditorCanvas() {
             <PublisherPreviewIcon />
             <span>प्रीव्यू</span>
           </button>
+          <DraftControls disabled={pdfExporting || wizardOpen || (batchPhase !== null && batchPhase.kind !== "done")} />
+          <OpenGeneratedPageInSandbox document={document} pageId={activePageId} pageMaster={canvasPageMaster} articles={visibleStoryLayouts.map(({story,layout})=>({story,layout,imageSource:imageSourcesByStoryId[story.id]||""}))} rules={[...editorialSeparatorLines.map(line=>({...line,...separatorRule})),...insideArticleBorders.map(line=>({...line,...INSIDE_ARTICLE_BORDER_STYLE}))]} disabled={pdfExporting||wizardOpen||(batchPhase!==null&&batchPhase.kind!=="done")} />
           <button
             type="button"
             className="publisher-action-button"
@@ -7107,6 +8297,19 @@ export function EditorCanvas() {
         </section>
       </div>
 
+      {referencePageMaster && referenceInspectorOpen ? <ReferenceEditingPanel stories={stories} selectedStoryId={selectedStoryId} onSelect={id => selectObject(id, "headline")} onClose={() => setReferenceInspectorOpen(false)}>{propertiesPanel}</ReferenceEditingPanel> : null}
+
+      {textFormattingOpen && selectedStoryLayout ? <TextFormattingPanel
+        stories={stories}
+        story={selectedStoryLayout.story} layout={selectedStoryLayout.layout}
+        target={(["headline", "body"].includes(selectedObjectType) || selectedObjectType === "subheadline" && selectedStoryLayout.layout.subheadline.text.trim() ? selectedObjectType : "headline") as FormattingTarget}
+        onStoryChange={id => selectObject(id, "headline")}
+        onTargetChange={target => selectObject(selectedStoryLayout.story.id, target)}
+        onTypographyChange={updateSelectedStoryTypographySettings}
+        onReferenceChange={edits => updateSelectedStoryArticleData("referenceEdits", edits)}
+        onClose={() => setTextFormattingOpen(false)}
+      /> : null}
+
       <Stage
         ref={stageRef}
         width={viewport.width}
@@ -7123,6 +8326,8 @@ export function EditorCanvas() {
         {!productionView ? (
           <Profiler id="RulerLayer" onRender={handleReactRenderProfile}>
             <RulerLayer
+              sheetWidth={bhopalSheet.width}
+              sheetHeight={bhopalSheet.height}
               pageOrigin={pageOrigin}
               zoom={zoom}
               majorGridLinesX={majorGridLinesX}
@@ -7137,7 +8342,9 @@ export function EditorCanvas() {
             <Group x={pageOrigin.x} y={pageOrigin.y} scaleX={zoom} scaleY={zoom}>
               <Profiler id="PageChromeLayer" onRender={handleReactRenderProfile}>
                 <PageChromeLayer
-                  pageMaster={pageMaster}
+                  hideHeader={stories.some(story => story.compositionSettings.sandbox?.headerMode === "reserved")}
+                  key={draftRestoreRevision}
+                  pageMaster={canvasPageMaster}
                   pageType={pageType}
                   newspaperName={document.metadata.newspaperName}
                   edition={document.metadata.edition}
@@ -7151,6 +8358,24 @@ export function EditorCanvas() {
                   useYouthUpdateMasthead={isYouthUpdateFrontLayout}
                   useYouthUpdateInsideHeader={isYouthUpdateInsideLayout}
                   useYouthUpdateInsideTeaser={isYouthUpdateInsideLayout && !youthUpdateInsideHeaderOnly}
+                  useBhopalPage2={isBhopalPage2Layout}
+                  useSwadeshPage3={isSwadeshPage3Layout}
+                  useSwadeshPage5={isSwadeshPage5Layout}
+                  useSwadeshPage6={isSwadeshPage6Layout}
+                  useSwadeshPage1={isSwadeshPage1Layout}
+                  swadeshPage1EditionDetails={stories.find(s=>s.templateStoryNumber===1)?.articleData.swadeshPage1?.editionDetails||""}
+                  useShabdPage2={isShabdPage2Layout}
+                  useShabdPage3={isShabdPage3Layout}
+                  useShabdPage4={isShabdPage4Layout}
+                  useShabdPage5={isShabdPage5Layout}
+                  useShabdPage6={isShabdPage6Layout}
+                  useShabdPage7={isShabdPage7Layout}
+                  useShabdPage8={isShabdPage8Layout}
+                  useShabdPage1={isShabdPage1Layout}
+                  useSwadeshPage8={isSwadeshPage8Layout}
+                  useSwadeshPage7={isSwadeshPage7Layout}
+                  swadeshPage7HeaderQuote={stories.find(story => story.templateStoryNumber === 1)?.articleData.swadeshPage7?.headerQuote || ""}
+                  useSwadeshPage4={isSwadeshPage4Layout}
                   pageCount={document.pages.length}
                   onRequestMastheadTeaserReplace={handleRequestMastheadTeaserReplace}
                   onRequestInsideTeaserReplace={handleRequestInsideTeaserReplace}
@@ -7185,6 +8410,37 @@ export function EditorCanvas() {
                 />
               </Profiler>
 
+              {/* cliffdemo1 Urdu edition. Gated on BOTH the publisher session
+                  and the page's own persisted urduMode, and it REPLACES
+                  StoryLayer rather than sitting beside it — the two render
+                  paths never run together, so the Hindi/English one executes
+                  exactly the instructions it did before Urdu existed. */}
+              {isUrduPage ? (
+                <Profiler id="UrduStoryLayer" onRender={handleReactRenderProfile}>
+                  <UrduStoryLayer
+                    stories={visibleUrduStories}
+                    pointsPerInch={POINTS_PER_INCH}
+                    imageSourcesByStoryId={imageSourcesByStoryId}
+                    pageKind={pageType === "front" ? "front" : "inside"}
+                    /* Chosen by pickUrduLayoutId, the same call the PDF export
+                       makes, so the sheet cannot disagree with the screen.
+                       Without this prop the layer fell through to the default
+                       on every page: one front design and seven identical
+                       inside pages. */
+                    layoutId={
+                      /* A layout the wizard actually picked for this page wins
+                         over the rotation; a page nobody picked for still
+                         rotates, so an untouched edition varies by itself. */
+                      document.settings?.urduLayoutByPage?.[activePage?.pageNumber ?? 1] ??
+                      pickUrduLayoutId(
+                        pageType === "front" ? "front" : "inside",
+                        activePage?.pageNumber ?? 1,
+                        urduEditionSeed(document.metadata?.date),
+                      )
+                    }
+                  />
+                </Profiler>
+              ) : (
               <Profiler id="StoryLayer" onRender={handleReactRenderProfile}>
                 <StoryLayer
                   storyLayouts={
@@ -7215,6 +8471,7 @@ export function EditorCanvas() {
                   onContextMenu={handleFrameContextMenu}
                   onRequestImageReplace={handleRequestImageReplace}
                   onRequestPortraitReplace={handleRequestPortraitReplace}
+                  onImageCropChange={handleImageCropChange}
                   onMoveStory={handleMoveStory}
                   onResizeStory={handleResizeStory}
                   onBeginLiveMove={handleBeginLiveMove}
@@ -7228,6 +8485,26 @@ export function EditorCanvas() {
                   onRenderProfile={handleReactRenderProfile}
                 />
               </Profiler>
+              )}
+
+              {referencePageMaster ? <Group listening={false}
+                clipX={0} clipY={getReferencePublisherHeaderPlacement(canvasPageMaster, pageType, resolvedPageHeader).bodyTop}
+                clipWidth={bhopalSheet.width} clipHeight={bhopalSheet.height}>
+                {visibleStoryLayouts.filter(item => item.layout.referenceImageOverrides?.some(part => part.pageArtwork)).map(({ story, layout }) =>
+                  <Group key={`page-artwork-${story.id}`} x={story.x} y={story.y}>
+                    <ReferenceImageOverrides layout={layout} pageOnly />
+                  </Group>)}
+              </Group> : null}
+
+              {insideArticleBorders.map((border, index) => (
+                <Line
+                  key={`joined-article-bottom-${index}`}
+                  points={border.points}
+                  stroke={INSIDE_ARTICLE_BORDER_STYLE.stroke}
+                  strokeWidth={INSIDE_ARTICLE_BORDER_STYLE.strokeWidth}
+                  listening={false}
+                />
+              ))}
 
               {youthUpdateEditorialRailBox ? (
                 <Group listening={false}>
@@ -7678,6 +8955,7 @@ export function EditorCanvas() {
             setSelectedRichTextRange({ start, end });
             setCaretPosition(end);
           }}
+          onHorizontalScale={inlineHorizontalScale}
           onCommit={commitInlineEdit}
           onCancel={cancelInlineEdit}
         />

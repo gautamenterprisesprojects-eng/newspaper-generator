@@ -1,3 +1,4 @@
+import { isReferenceTemplate } from "@/engines/ReferenceEditing/ReferenceEditingModel";
 import { composeArticleBox } from "@/engines/ArticleComposer/composeArticleBox";
 import { normalizeContainerStyles } from "@/engines/ContainerBackground/ContainerBackgroundEngine";
 import type { PerformanceProfiler } from "@/engines/PerformanceProfiler/PerformanceProfilerEngine";
@@ -195,7 +196,15 @@ const getStoryPaintKey = (story: StoryFrame) => {
     return cached;
   }
 
-  const key = stableStringify(collectRichTextPaint(story.articleData));
+  // The picture's zoom/slide inside its frame (imageCrop) is paint, not
+  // geometry: the frame and the text wrapped around it are unchanged, so a
+  // crop change re-skins the cached layout instead of paying for a full
+  // recompose (adjustArticleSentenceEnd alone ran ~2.5s per story on a
+  // handle release before this).
+  const key = stableStringify({
+    text: collectRichTextPaint(story.articleData),
+    imageCrop: story.imageCrop ?? null,
+  });
   storyPaintKeyCache.set(story, key);
 
   return key;
@@ -295,6 +304,10 @@ const applyRichTextPaintToBlock = (
 const applyPaintStylesToLayout = (layout: ArticleLayout, story: StoryFrame): ArticleLayout => {
   const paintedLayout = cloneLayout(layout);
   const { articleData } = story;
+
+  if (paintedLayout.image && story.imageCrop) {
+    paintedLayout.image.crop = { ...story.imageCrop };
+  }
 
   applyRichTextPaintToBlock(paintedLayout.headline, articleData.headline);
   applyRichTextPaintToBlock(paintedLayout.subheadline, articleData.subheadline);
@@ -429,11 +442,14 @@ export const getStoryCompositionKey = (
       imageWrapMode: story.imageWrapMode,
       imageShapeType: story.imageShapeType,
       imageShapePoints: story.imageShapePoints,
-      imageCrop: story.imageCrop,
+      // imageCrop deliberately absent: it never changes the composed geometry
+      // (see getStoryPaintKey), only how the bitmap is painted into the frame.
       wrapContourPoints: story.wrapContourPoints,
       wrapTextOffset: story.wrapTextOffset,
     },
     typography: {
+      headlineFontFamily: story.headlineFontFamily,
+      fontSizeOverrides: story.fontSizeOverrides,
       headlineFontSize: story.headlineFontSize,
       subheadlineFontSize: story.subheadlineFontSize,
       bodyFontSize: story.bodyFontSize,
@@ -455,6 +471,8 @@ export const getStoryCompositionKey = (
       headlineLayoutMode: story.headlineLayoutMode,
     },
     articleData: stripRichTextPaint(story.articleData),
+    // Native painters and PDF export must see the same explicitly edited spans.
+    ...(isReferenceTemplate(story.compositionSettings.editorialTemplateId) ? { referencePaint: { articleData: story.articleData, imageCrop: story.imageCrop } } : {}),
     compositionSettings: createCompositionSettings(
       story,
       productionView,
@@ -680,3 +698,6 @@ export const composeStoriesIncrementally = ({
     },
   };
 };
+
+// Shared editor preview must use the identical settings as normal composition.
+export {createCompositionSettings as createInlineCompositionSettings};

@@ -1,4 +1,9 @@
 "use client";
+import { loadPlannerMyNews, plannerNewsSource, usesPlannerMyNews, type PlannerNewsSource } from "@/lib/plannerMyNews";
+import { ShabdPage6Preview } from "./ShabdPage6Preview";
+import dynamic from "next/dynamic";
+import type { RuntimeLayout } from "@/lib/sandbox/types";
+const SandboxLibrary = dynamic(() => import("@/components/sandbox/SandboxLibrary"), { ssr: false });
 
 /**
  * GenerationWizardModal
@@ -25,12 +30,14 @@ import {
 } from "react";
 import { X, ChevronRight, ChevronLeft, HelpCircle } from "lucide-react";
 import { startEditorTour } from "./EditorGuidedTour";
+import { notifyDraftWizard, registerDraftWizard, useDraftSession } from "@/lib/drafts/DraftSession";
 import {
   NEWSWIRE_CATEGORIES,
   NEWSWIRE_SUBHEADING_PRESETS,
   getPaletteInlineAccent,
   getPaletteSubheadingStyle,
   getPaletteTintColor,
+  hasMeaningfulLocalizedContent,
   isNewswireCategory,
   type NewswireCategory,
   type NewswireStory,
@@ -44,18 +51,62 @@ import {
   isCliffDemo3PortalSession,
   shouldUseNmsBundleFeed,
 } from "@/lib/nms/cliffDemo3Publisher";
+import { buildUrduNewswireUrl, isUrduPipelineAvailable } from "@/lib/nms/cliffDemo1UrduPublisher";
+import {
+  URDU_WIZARD_FRONT_DESIGNS,
+  URDU_WIZARD_INSIDE_DESIGNS,
+  getUrduWizardPreviews,
+} from "@/engines/Urdu/UrduWizardDesigns";
 import {
   addIssueArticleToExclusions,
+  buildPortalIssueArticleSession,
   filterUnusedIssueArticles,
   getPortalLaunchParamFromWindow,
   isIssueArticleExcluded,
   loadIssueArticleExclusions,
+  loadIssueArticleRecords,
   readPortalIssueArticleSession,
+  saveIssueUsedArticles,
   type IssueArticleExclusions,
 } from "@/lib/portalIssueArticleUsage";
+import {
+  SECTION_CATEGORY_KEYWORDS,
+  getFrontTeaserCandidatePages,
+  inferCategoryFromSectionLabel,
+  type TeaserPlannedPage,
+} from "@/lib/frontTeaserTargets";
+import {
+  SKYBOX_RESERVED_PAGE_LABEL,
+  SKYBOX_TEASER_SLOT_COUNT,
+  SKYBOX_TEMPLATE_ID,
+  buildTeaserPageByArticleId,
+  getReservedRecordsForPage,
+  groupReservationsByPage,
+  planSkyboxTeasers,
+  resolveReservedArticles,
+} from "@/lib/skyboxTeaserPlan";
 import { generateTemplateLayout } from "@/engines/TemplateLayout/TemplateLayoutEngine";
 import { FRONT_PAGE_TEMPLATE_IDS, getTemplateColumnCount } from "@/engines/TemplateLayout/TemplateRegistry";
 import type { TemplateId } from "@/engines/TemplateLayout/TemplateTypes";
+import { BHOPAL_PAGE2_ID, BHOPAL_PAGE2_MASTER, BHOPAL_PAGE2_COLORS } from "@/engines/BhopalPage2/BhopalPage2Geometry";
+import { SWADESH_PAGE3_ID, SWADESH_PAGE3_MASTER, SWADESH_PAGE3_COLORS } from "@/engines/SwadeshPage3/SwadeshPage3Geometry";
+import { SWADESH_PAGE5_ID, SWADESH_PAGE5_MASTER, SWADESH_PAGE5_COLORS } from "@/engines/SwadeshPage5/SwadeshPage5Geometry";
+import { getPublisherInsideHeaderHeightOverride } from "@/lib/publisherHeaderOverrides";
+import { CLIFF_DUAL_SECTION_ID, CLIFF_DUAL_SECTION_BOUNDS, getCliffDualSectionBounds, CLIFF_DUAL_SECTION_COLORS, validateCliffSectionCategories } from "@/engines/TemplateLayout/CliffDualSection";
+import { SWADESH_PLAIN_NINE_ID, SWADESH_PLAIN_NINE_MASTER, SWADESH_PLAIN_NINE_BOUNDS, SWADESH_PLAIN_NINE_COLORS } from "@/engines/TemplateLayout/SwadeshPlainNine";
+import { SWADESH_PAGE6_ID, SWADESH_PAGE6_MASTER, SWADESH_PAGE6_COLORS } from "@/engines/SwadeshPage6/SwadeshPage6Geometry";
+import { SWADESH_PAGE1_ID, SWADESH_PAGE1_MASTER, SWADESH_PAGE1_COLORS } from "@/engines/SwadeshPage1/SwadeshPage1Geometry";
+import { SHABD_PAGE2_ID, SHABD_PAGE2_MASTER, SHABD_PAGE2_COLORS } from "@/engines/ShabdPage2/ShabdPage2Geometry";
+import { SHABD_PAGE3_ID, SHABD_PAGE3_MASTER, SHABD_PAGE3_COLORS } from "@/engines/ShabdPage3/ShabdPage3Geometry";
+import { SHABD_PAGE4_ID, SHABD_PAGE4_MASTER, SHABD_PAGE4_COLORS } from "@/engines/ShabdPage4/ShabdPage4Geometry";
+import { SHABD_PAGE5_ID, SHABD_PAGE5_MASTER, SHABD_PAGE5_COLORS } from "@/engines/ShabdPage5/ShabdPage5Geometry";
+import { SHABD_PAGE6_ID, SHABD_PAGE6_MASTER, SHABD_PAGE6_COLORS } from "@/engines/ShabdPage6/ShabdPage6Geometry";
+import { SHABD_PAGE7_ID, SHABD_PAGE7_MASTER, SHABD_PAGE7_COLORS } from "@/engines/ShabdPage7/ShabdPage7Geometry";
+import { SHABD_PAGE8_ID, SHABD_PAGE8_MASTER, SHABD_PAGE8_COLORS } from "@/engines/ShabdPage8/ShabdPage8Geometry";
+import { SHABD_PAGE1_ID, SHABD_PAGE1_MASTER, SHABD_PAGE1_COLORS } from "@/engines/ShabdPage1/ShabdPage1Geometry";
+import { SWADESH_PAGE8_ID, SWADESH_PAGE8_MASTER, SWADESH_PAGE8_COLORS } from "@/engines/SwadeshPage8/SwadeshPage8Geometry";
+import { SWADESH_PAGE7_ID, SWADESH_PAGE7_MASTER, SWADESH_PAGE7_COLORS } from "@/engines/SwadeshPage7/SwadeshPage7Geometry";
+import { SWADESH_PAGE4_ID, SWADESH_PAGE4_MASTER, SWADESH_PAGE4_COLORS } from "@/engines/SwadeshPage4/SwadeshPage4Geometry";
 import {
   YOUTH_UPDATE_FRONT_TEMPLATE_ID,
   YOUTH_UPDATE_INSIDE_TEMPLATE_IDS,
@@ -157,9 +208,9 @@ export const WIZARD_FRONT_PAGE_DESIGNS: Array<{
   {
     id: "CliffFrontPillar8A",
     name: "पिलर",
-    storyCount: 8,
+    storyCount: 7,
     description:
-      "बाईं ओर दो कॉलम का खड़ा स्तंभ और उसके साथ चार कॉलम की मुख्य खबर जिसमें दो कॉलम का कट-इन बॉक्स है। नीचे 4 │ 2 की पट्टी जिसमें एक कॉलम का कट-इन है, और सबसे नीचे दो बराबर पैकेज।",
+      "बाईं ओर दो कॉलम का खड़ा स्तंभ और उसके साथ चार कॉलम की मुख्य खबर जिसमें दो कॉलम का कट-इन बॉक्स है। नीचे 4 │ 2 की पट्टी और सबसे नीचे दो बराबर पैकेज।",
   },
   {
     id: "CliffFrontTripleDeck8A",
@@ -213,7 +264,7 @@ export const WIZARD_FRONT_PAGE_DESIGNS: Array<{
   {
     id: "CliffFrontSkybox10A",
     name: "स्काईबॉक्स टीज़र्स",
-    storyCount: 10,
+    storyCount: 11,
     description:
       "मुख्य खबर के ऊपर तीन छोटे टीज़र जो अंदर के पन्नों की ओर ले जाते हैं, नीचे मुख्य खबर पूरे पन्ने पर हावी रहती है।",
   },
@@ -258,6 +309,16 @@ export const WIZARD_FRONT_PAGE_DESIGNS: Array<{
     storyCount: 8,
     description:
       "Fresh 8-column front layout with 4/2/2, 5/3, 2/6, and full-width rows, all full-height.",
+  },
+  {
+    id: "ShabdTodayPage1", name: "Shabd Today — Page 1 (Front Page)", storyCount: 9,
+    description: "Publisher masthead, photo briefs, centre feature with two photo frames, and lower news packages.",
+  },
+  {
+    id: "SwadeshJyotiPage1",
+    name: "Swadesh Jyoti — Page 1 (Front Page)",
+    storyCount: 11,
+    description: "Your publisher header with a twin-photo lead, photo feature, two briefs and lower news packages.",
   },
 ];
 
@@ -322,7 +383,12 @@ const YOUTH_UPDATE_FRONT_LAYOUTS: Array<{
  * other publisher sees the shared catalogue exactly as before, unchanged.
  */
 function getFrontPageDesigns(): typeof WIZARD_FRONT_PAGE_DESIGNS {
-  return isYouthUpdatePublisherSession() ? YOUTH_UPDATE_FRONT_LAYOUTS : WIZARD_FRONT_PAGE_DESIGNS;
+  // cliffdemo1 prints in Urdu only, so the 23 Hindi front designs are 23
+  // choices that all render through the same Urdu slot grid — the picked
+  // Hindi geometry is discarded by drawUrduPage. Offer the Urdu catalogue
+  // instead, exactly as Youth UPDATE's own designs replace it for them.
+  if (isUrduPipelineAvailable()) return URDU_WIZARD_FRONT_DESIGNS;
+  return isYouthUpdatePublisherSession() ? [...YOUTH_UPDATE_FRONT_LAYOUTS, ...WIZARD_FRONT_PAGE_DESIGNS.filter(d => d.id === SWADESH_PAGE1_ID || d.id === SHABD_PAGE1_ID)] : WIZARD_FRONT_PAGE_DESIGNS;
 }
 
 /**
@@ -376,7 +442,10 @@ const YOUTH_UPDATE_INSIDE_LAYOUTS: Array<{
  * unchanged.
  */
 function getInsideDesigns(): typeof WIZARD_LAYOUT_DESIGNS {
-  return isYouthUpdatePublisherSession() ? YOUTH_UPDATE_INSIDE_LAYOUTS : WIZARD_LAYOUT_DESIGNS;
+  // Same reasoning as getFrontPageDesigns: an Urdu session picks from the
+  // Urdu inside catalogue, not the 25 shared Hindi ones.
+  if (isUrduPipelineAvailable()) return [...URDU_WIZARD_INSIDE_DESIGNS, ...WIZARD_LAYOUT_DESIGNS.filter(d => d.id === CLIFF_DUAL_SECTION_ID)];
+  return isYouthUpdatePublisherSession() ? [...YOUTH_UPDATE_INSIDE_LAYOUTS, ...WIZARD_LAYOUT_DESIGNS.filter(d => [CLIFF_DUAL_SECTION_ID, SHABD_PAGE8_ID, SHABD_PAGE7_ID, SHABD_PAGE6_ID, SHABD_PAGE5_ID, SHABD_PAGE4_ID, SHABD_PAGE3_ID, SHABD_PAGE2_ID, BHOPAL_PAGE2_ID, SWADESH_PAGE3_ID, SWADESH_PAGE4_ID, SWADESH_PAGE5_ID, SWADESH_PAGE6_ID, SWADESH_PAGE7_ID, SWADESH_PAGE8_ID].some(id => id === d.id))] : WIZARD_LAYOUT_DESIGNS;
 }
 
 /**
@@ -449,6 +518,22 @@ export const WIZARD_LAYOUT_DESIGNS: Array<{
   category: LayoutDesignCategory;
 }> = [
   { id: "CliffInsideEightColumn8A", name: "8 Column Inside Banner Mix", storyCount: 8, category: "advanced" },
+  { id: SWADESH_PLAIN_NINE_ID, name: "Swadesh Jyoti — Plain 9 Box", storyCount: 9, category: "basic" },
+  { id: CLIFF_DUAL_SECTION_ID, name: "The Cliff — Two Categories (6 Stories)", storyCount: 6, category: "advanced" },
+  { id: "BhopalCityPage2", name: "Bhopal City — Page 2 (No Ads)", storyCount: 16, category: "advanced" },
+  { id: "SwadeshJyotiPage3", name: "Swadesh Jyoti — Page 3", storyCount: 6, category: "advanced" },
+  { id: "SwadeshJyotiPage5", name: "Swadesh Jyoti — Page 5 (No Ads)", storyCount: 11, category: "advanced" },
+  { id: "SwadeshJyotiPage6", name: "Swadesh Jyoti — Page 6 (Vichar Pravah)", storyCount: 6, category: "advanced" },
+  { id: "ShabdTodayPage2", name: "Shabd Today — Page 2 (Betul/Narsinghpur)", storyCount: 9, category: "advanced" },
+  { id: "ShabdTodayPage3", name: "Shabd Today — Page 3 (Rajdhani)", storyCount: 8, category: "advanced" },
+  { id: "ShabdTodayPage4", name: "Shabd Today — Page 4 (Editorial)", storyCount: 4, category: "advanced" },
+  { id: "ShabdTodayPage5", name: "Shabd Today — Page 5 (Business)", storyCount: 8, category: "advanced" },
+  { id: "ShabdTodayPage6", name: "Shabd Today — Page 6 (Entertainment)", storyCount: 6, category: "advanced" },
+  { id: "ShabdTodayPage7", name: "Shabd Today — Page 7 (International)", storyCount: 8, category: "advanced" },
+  { id: "ShabdTodayPage8", name: "Shabd Today — Page 8 (National)", storyCount: 9, category: "advanced" },
+  { id: "SwadeshJyotiPage8", name: "Swadesh Jyoti — Page 8 (Madhya Pradesh)", storyCount: 13, category: "advanced" },
+  { id: "SwadeshJyotiPage7", name: "Swadesh Jyoti — Page 7 (Videsh)", storyCount: 14, category: "advanced" },
+  { id: "SwadeshJyotiPage4", name: "Swadesh Jyoti — Page 4 (6 Articles + Daily Rail)", storyCount: 7, category: "advanced" },
   { id: "CliffInsideEightColumn8B", name: "8 Column Inside City Mix", storyCount: 8, category: "advanced" },
   { id: "CliffInsideEightColumn7C", name: "8 Column Inside Anchor Mix", storyCount: 7, category: "advanced" },
   { id: "CliffInsideEightColumn8D", name: "8 Column Inside Lead Mix", storyCount: 8, category: "advanced" },
@@ -523,7 +608,7 @@ const isClassifiedLocalMixPage = (): boolean => {
 // usually the front page) for every later page instead, so the manual
 // picker fell back to its hardcoded default rather than the page actually
 // being generated.
-const getPortalPlannedPageEntry = (pageNumber: number): { categories: string[]; category: string } => {
+const getPortalPlannedPageEntry = (pageNumber: number): PlannerNewsSource & { categories: string[]; category: string } => {
   try {
     const raw = getPortalLaunchParamFromWindow("pageSections");
     if (!raw || !Number.isFinite(pageNumber)) return { categories: [], category: "" };
@@ -533,7 +618,7 @@ const getPortalPlannedPageEntry = (pageNumber: number): { categories: string[]; 
       | { categories?: unknown; category?: unknown }
       | undefined;
     const categories = Array.isArray(entry?.categories) ? entry.categories.map((c) => String(c)) : [];
-    return { categories, category: String(entry?.category ?? "") };
+    return { ...plannerNewsSource(entry), categories, category: String(entry?.category ?? "") };
   } catch {
     return { categories: [], category: "" };
   }
@@ -541,6 +626,152 @@ const getPortalPlannedPageEntry = (pageNumber: number): { categories: string[]; 
 
 const getPortalPlannedCategoriesForSelectedPage = (pageNumber: number): NewswireCategory[] =>
   getPortalPlannedPageEntry(pageNumber).categories.filter(isNewswireCategory);
+
+const getFallbackSkyboxPlannedPages = (): TeaserPlannedPage[] => {
+  const pageCount = Math.max(
+    Number(getPortalLaunchParamFromWindow("pageCount")) || 0,
+    SKYBOX_TEASER_SLOT_COUNT + 1,
+  );
+  const fallbackCategories = NEWSWIRE_CATEGORIES.filter((category) => category !== "Dharma");
+  return Array.from({ length: Math.max(0, pageCount - 1) }, (_, index) => {
+    const pageNumber = index + 2;
+    const category = fallbackCategories[index % fallbackCategories.length];
+    return {
+      page_number: pageNumber,
+      category,
+      categories: [category],
+      section: category,
+      header_type: "normal",
+    };
+  });
+};
+
+const getPortalPlannedPages = (): TeaserPlannedPage[] => {
+  try {
+    const raw = getPortalLaunchParamFromWindow("pageSections");
+    const parsed: unknown = raw ? JSON.parse(raw) : null;
+    if (!Array.isArray(parsed) || parsed.length === 0) return getFallbackSkyboxPlannedPages();
+    const plannedPages = parsed
+      .map((item) => {
+        const row = item as Record<string, unknown>;
+        return {
+          ...plannerNewsSource(row),
+          page_number: Number(row?.page_number),
+          category: row?.category ? String(row.category) : undefined,
+          categories: Array.isArray(row?.categories) ? row.categories.map((c) => String(c)) : undefined,
+          section: row?.section ? String(row.section) : undefined,
+          header_type: row?.header_type ? String(row.header_type) : undefined,
+        };
+      })
+      .filter((page) => Number.isFinite(page.page_number));
+    return plannedPages.length > 0 ? plannedPages.filter(page => !usesPlannerMyNews(page)) : getFallbackSkyboxPlannedPages();
+  } catch {
+    return getFallbackSkyboxPlannedPages();
+  }
+};
+
+/**
+ * One category's live stories, on the same terms the wizard's own loaders use:
+ * a category that silently fell back to canned filler counts as empty, because
+ * a teaser must trail real news or not exist at all.
+ */
+const fetchWizardCategoryStories = async (
+  category: string,
+  limit: number,
+  urduMode: boolean,
+  languageMode: string,
+): Promise<NewswireStory[]> => {
+  try {
+    const response = await fetch(
+      urduMode
+        ? buildUrduNewswireUrl(category as NewswireCategory, limit)
+        : `/api/newswire?category=${encodeURIComponent(category)}&language=${languageMode}&limit=${limit}`,
+    );
+    const payload = (await response.json().catch(() => null)) as {
+      success?: boolean;
+      data?: NewswireStory[];
+      meta?: { baseUrl?: string };
+    } | null;
+    if (!response.ok || payload?.success === false || !Array.isArray(payload?.data)) return [];
+    if (payload.meta?.baseUrl === "fallback") return [];
+    return payload.data;
+  } catch {
+    return [];
+  }
+};
+
+const hasUsableWizardTeaserImage = (article: NewswireStory): boolean => {
+  const imageUrl = String(article.imageUrl || "").trim();
+  return Boolean(
+    article.headline.trim() &&
+      (imageUrl.startsWith("https://") || imageUrl.startsWith("http://") || imageUrl.startsWith("data:image/")),
+  );
+};
+
+const hasMeaningfulEnglishWizardContent = (article: NewswireStory): boolean =>
+  hasMeaningfulLocalizedContent(article, "english", 1000);
+
+/**
+ * Keeps the skybox front page's "full story on page N" promise when pages are
+ * generated one at a time. A page still to come gets the teased story
+ * *reserved* for it (a ledger row under that page, which the page then places
+ * -- see skyboxTeaserPlan.ts); a page that has already run is instead teased
+ * with something it genuinely carries, since reserving after the fact would
+ * be a lie.
+ *
+ * Reservations are written before the caller imports, because the front page's
+ * own usage save runs straight after and the portal inserts ON CONFLICT DO
+ * NOTHING -- a page-1 row landing first would make the reservation a no-op.
+ */
+const planSkyboxTeasersForFrontPage = async (input: {
+  templateId: TemplateId;
+  exclusions: IssueArticleExclusions;
+  fetchCategory: (category: string, limit: number) => Promise<NewswireStory[]>;
+  teaserFetchLimit?: number;
+  isArticleUsable?: (article: NewswireStory) => boolean;
+}): Promise<{ articles: NewswireStory[]; badges: Record<string, number> } | null> => {
+  if (input.templateId !== SKYBOX_TEMPLATE_ID) return null;
+
+  const plannedPages = getPortalPlannedPages();
+  const targets = shuffleNewswireStories(
+    getFrontTeaserCandidatePages(
+      plannedPages,
+      isNewswireCategory,
+      (section) =>
+        inferCategoryFromSectionLabel(section, SECTION_CATEGORY_KEYWORDS as Array<[RegExp, NewswireCategory]>),
+      Math.max(SKYBOX_TEASER_SLOT_COUNT * 3, plannedPages.length * 2),
+    ),
+  ).slice(0, SKYBOX_TEASER_SLOT_COUNT + 3);
+  if (targets.length === 0) return null;
+
+  const ledger = await loadIssueArticleRecords(readPortalIssueArticleSession());
+
+  const candidatesByCategory: Record<string, NewswireStory[]> = {};
+  await Promise.all([...new Set(targets.map((target) => target.category))].map(async (category) => {
+    const stories = await input.fetchCategory(category, input.teaserFetchLimit ?? 16);
+    candidatesByCategory[category] = stories.filter(
+      (article) =>
+        hasUsableWizardTeaserImage(article) &&
+        (input.isArticleUsable?.(article) ?? true),
+    );
+  }));
+
+  const entries = planSkyboxTeasers({
+    targets,
+    ledger,
+    candidatesByCategory,
+    canReserveArticle: (article) => !isIssueArticleExcluded(article, input.exclusions),
+  });
+  if (entries.length === 0) return null;
+
+  await Promise.all(
+    groupReservationsByPage(entries).map(({ pageNumber, articles }) =>
+      saveIssueUsedArticles(buildPortalIssueArticleSession(pageNumber, SKYBOX_RESERVED_PAGE_LABEL), articles),
+    ),
+  );
+
+  return { articles: entries.map((entry) => entry.article), badges: buildTeaserPageByArticleId(entries) };
+};
 
 const wizardPageUsesNmsBundle = (tab: WizardTab, pageNumber: number) => {
   const planned = getPortalPlannedPageEntry(pageNumber);
@@ -610,6 +841,39 @@ const collectFreshStories = (
   return collected;
 };
 
+const addLocalArticleKeys = (article: NewswireStory, keys: Set<string>) => {
+  if (article.id) keys.add(`id:${article.id}`);
+  const headline = article.headline.trim().toLowerCase().replace(/\s+/g, " ");
+  if (headline) keys.add(`headline:${headline}`);
+  const sourceUrl = article.sourceUrl.trim().toLowerCase().replace(/\/+$/g, "");
+  if (sourceUrl) keys.add(`source:${sourceUrl}`);
+};
+
+const hasLocalArticleKey = (article: NewswireStory, keys: Set<string>): boolean => {
+  if (article.id && keys.has(`id:${article.id}`)) return true;
+  const headline = article.headline.trim().toLowerCase().replace(/\s+/g, " ");
+  if (headline && keys.has(`headline:${headline}`)) return true;
+  const sourceUrl = article.sourceUrl.trim().toLowerCase().replace(/\/+$/g, "");
+  return Boolean(sourceUrl && keys.has(`source:${sourceUrl}`));
+};
+
+const collectLocallyFreshStories = (
+  articles: NewswireStory[],
+  needed: number,
+  existingArticles: NewswireStory[],
+): NewswireStory[] => {
+  const keys = new Set<string>();
+  existingArticles.forEach((article) => addLocalArticleKeys(article, keys));
+  const collected: NewswireStory[] = [];
+  for (const article of articles) {
+    if (collected.length >= needed) break;
+    if (!article.headline.trim() || hasLocalArticleKey(article, keys)) continue;
+    collected.push(article);
+    addLocalArticleKeys(article, keys);
+  }
+  return collected;
+};
+
 // ─── Manual box seeder: real per-box geometry + headline fit-checking ─────────
 //
 // Mirrors editorStore.ts's `getPageKindContentBounds`/`PAGE_BOUNDS`/gutter math
@@ -630,6 +894,72 @@ const MANUAL_SEEDER_CONTENT_BOUNDS_PT = {
 const MANUAL_SEEDER_HEADER_CLEARANCE_PT = 10;
 
 const getManualSeederContentBounds = (tab: "front" | "inside", templateId?: TemplateId) => {
+  if (templateId === CLIFF_DUAL_SECTION_ID) return getCliffDualSectionBounds(getPublisherInsideHeaderHeightOverride(getPortalLaunchParamFromWindow("publisherId")));
+  if (templateId === SWADESH_PLAIN_NINE_ID) return { ...SWADESH_PLAIN_NINE_BOUNDS };
+  if (templateId === SWADESH_PAGE4_ID) return {
+    x: SWADESH_PAGE4_MASTER.contentX * 72, y: SWADESH_PAGE4_MASTER.contentY * 72,
+    width: SWADESH_PAGE4_MASTER.contentWidth * 72, height: SWADESH_PAGE4_MASTER.contentHeight * 72,
+  };
+  if (templateId === SWADESH_PAGE1_ID) return {
+    x: SWADESH_PAGE1_MASTER.contentX * 72, y: SWADESH_PAGE1_MASTER.contentY * 72,
+    width: SWADESH_PAGE1_MASTER.contentWidth * 72, height: SWADESH_PAGE1_MASTER.contentHeight * 72,
+  };
+  if (templateId === SHABD_PAGE2_ID) return {
+    x: SHABD_PAGE2_MASTER.contentX * 72, y: SHABD_PAGE2_MASTER.contentY * 72,
+    width: SHABD_PAGE2_MASTER.contentWidth * 72, height: SHABD_PAGE2_MASTER.contentHeight * 72,
+  };
+  if (templateId === SHABD_PAGE3_ID) return {
+    x: SHABD_PAGE3_MASTER.contentX * 72, y: SHABD_PAGE3_MASTER.contentY * 72,
+    width: SHABD_PAGE3_MASTER.contentWidth * 72, height: SHABD_PAGE3_MASTER.contentHeight * 72,
+  };
+  if (templateId === SHABD_PAGE4_ID) return {
+    x: SHABD_PAGE4_MASTER.contentX * 72, y: SHABD_PAGE4_MASTER.contentY * 72,
+    width: SHABD_PAGE4_MASTER.contentWidth * 72, height: SHABD_PAGE4_MASTER.contentHeight * 72,
+  };
+  if (templateId === SHABD_PAGE5_ID) return {
+    x: SHABD_PAGE5_MASTER.contentX * 72, y: SHABD_PAGE5_MASTER.contentY * 72,
+    width: SHABD_PAGE5_MASTER.contentWidth * 72, height: SHABD_PAGE5_MASTER.contentHeight * 72,
+  };
+  if (templateId === SHABD_PAGE6_ID) return {
+    x: SHABD_PAGE6_MASTER.contentX * 72, y: SHABD_PAGE6_MASTER.contentY * 72,
+    width: SHABD_PAGE6_MASTER.contentWidth * 72, height: SHABD_PAGE6_MASTER.contentHeight * 72,
+  };
+  if (templateId === SHABD_PAGE7_ID) return {
+    x: SHABD_PAGE7_MASTER.contentX * 72, y: SHABD_PAGE7_MASTER.contentY * 72,
+    width: SHABD_PAGE7_MASTER.contentWidth * 72, height: SHABD_PAGE7_MASTER.contentHeight * 72,
+  };
+  if (templateId === SHABD_PAGE8_ID) return {
+    x: SHABD_PAGE8_MASTER.contentX * 72, y: SHABD_PAGE8_MASTER.contentY * 72,
+    width: SHABD_PAGE8_MASTER.contentWidth * 72, height: SHABD_PAGE8_MASTER.contentHeight * 72,
+  };
+  if (templateId === SHABD_PAGE1_ID) return {
+    x: SHABD_PAGE1_MASTER.contentX * 72, y: SHABD_PAGE1_MASTER.contentY * 72,
+    width: SHABD_PAGE1_MASTER.contentWidth * 72, height: SHABD_PAGE1_MASTER.contentHeight * 72,
+  };
+  if (templateId === SWADESH_PAGE8_ID) return {
+    x: SWADESH_PAGE8_MASTER.contentX * 72, y: SWADESH_PAGE8_MASTER.contentY * 72,
+    width: SWADESH_PAGE8_MASTER.contentWidth * 72, height: SWADESH_PAGE8_MASTER.contentHeight * 72,
+  };
+  if (templateId === SWADESH_PAGE7_ID) return {
+    x: SWADESH_PAGE7_MASTER.contentX * 72, y: SWADESH_PAGE7_MASTER.contentY * 72,
+    width: SWADESH_PAGE7_MASTER.contentWidth * 72, height: SWADESH_PAGE7_MASTER.contentHeight * 72,
+  };
+  if (templateId === SWADESH_PAGE6_ID) return {
+    x: SWADESH_PAGE6_MASTER.contentX * 72, y: SWADESH_PAGE6_MASTER.contentY * 72,
+    width: SWADESH_PAGE6_MASTER.contentWidth * 72, height: SWADESH_PAGE6_MASTER.contentHeight * 72,
+  };
+  if (templateId === SWADESH_PAGE5_ID) return {
+    x: SWADESH_PAGE5_MASTER.contentX * 72, y: SWADESH_PAGE5_MASTER.contentY * 72,
+    width: SWADESH_PAGE5_MASTER.contentWidth * 72, height: SWADESH_PAGE5_MASTER.contentHeight * 72,
+  };
+  if (templateId === SWADESH_PAGE3_ID) return {
+    x: SWADESH_PAGE3_MASTER.contentX * 72, y: SWADESH_PAGE3_MASTER.contentY * 72,
+    width: SWADESH_PAGE3_MASTER.contentWidth * 72, height: SWADESH_PAGE3_MASTER.contentHeight * 72,
+  };
+  if (templateId === BHOPAL_PAGE2_ID) return {
+    x: BHOPAL_PAGE2_MASTER.contentX * 72, y: BHOPAL_PAGE2_MASTER.contentY * 72,
+    width: BHOPAL_PAGE2_MASTER.contentWidth * 72, height: BHOPAL_PAGE2_MASTER.contentHeight * 72,
+  };
   // Youth UPDATE's coded masthead reserves more depth than the standard front
   // band (see getPageKindContentBounds's own override in editorStore.ts) — the
   // seeder's box geometry has to start below the same line the real page does,
@@ -682,16 +1012,16 @@ const getManualBoxGeometry = (
     contentWidth: bounds.width,
     contentHeight: bounds.height,
     columnCount,
-    gutter: toBoxPoints(DEFAULT_PAGE_MASTER.gutter),
+    gutter: toBoxPoints(templateId === SWADESH_PLAIN_NINE_ID ? SWADESH_PLAIN_NINE_MASTER.gutter : DEFAULT_PAGE_MASTER.gutter),
   });
 
-  return layout.slots.map((slot: any, slotIndex: number) => ({
+  return layout.slots.filter(slot => templateId !== SWADESH_PAGE4_ID || slot.storyNumber !== 7).map((slot: any, slotIndex: number) => ({
     slotIndex,
     storyNumber: slot.storyNumber,
     columnSpan: slot.columnSpan,
     widthPt: slot.width,
     heightPt: slot.height,
-    isNestedSidebar: typeof slot.insetParentStoryNumber === "number",
+    isNestedSidebar: templateId !== BHOPAL_PAGE2_ID && typeof slot.insetParentStoryNumber === "number",
   }));
 };
 
@@ -700,6 +1030,7 @@ const getRequiredNewswireStoryCount = (
   templateId: TemplateId,
   configuredCount: number,
 ): number => {
+  if (templateId === SWADESH_PAGE4_ID && tab === "inside") return 6;
   if (tab !== "front" && tab !== "inside") {
     return configuredCount;
   }
@@ -792,7 +1123,8 @@ const checkHeadlineFit = (
     headline: trimmed,
     availableWidth,
     fontSize,
-    fontFamily: getNewspaperFontStack("serif"),
+    fontFamily: getNewspaperFontStack("sans"),
+    fontStyle: "700",
     maxLines,
     autoBalance: true,
   });
@@ -834,8 +1166,20 @@ type WizardState = {
   inlineColumnSubheadings: boolean;
   professionalJustification: boolean;
   category: NewswireCategory;
+  secondaryCategory: NewswireCategory;
   layoutDesignCategory: LayoutDesignCategory;
   languageMode: PageLanguageMode;
+  /**
+   * cliffdemo1 Urdu edition. A separate flag, NOT a fourth PageLanguageMode.
+   *
+   * That union is branched on in 13 places with shapes like
+   * `languageMode === "english" ? "english" : "hindi"` and
+   * `if (english) … if (bilingual) … else hindi`, so a new member would make
+   * Urdu silently behave as Hindi or English at every one of them. Keeping it
+   * separate means languageMode never takes a value those branches have not
+   * already seen, and every existing path runs exactly as before.
+   */
+  urduMode: boolean;
   bylineName: string;
   loading: boolean;
   error: string | null;
@@ -844,6 +1188,12 @@ type WizardState = {
   /** Advertisements embedded within this generated page (front/inside/editorial), separate from the dedicated Advertisement Page tab. A publisher can add several; they're shelf-packed from the bottom-right corner. Cleared on tab switch — ads sized for one page kind's content bounds don't carry over. */
   pageAdvertisements: PageAdvertisementState[];
 };
+
+export type WizardDraftSettings = Omit<WizardState, "loading" | "error" | "step">;
+
+function draftWizardSettings({ loading: _loading, error: _error, step: _step, ...settings }: WizardState): WizardDraftSettings {
+  return settings;
+}
 
 export type PageAdvertisementState = {
   id: string;
@@ -873,6 +1223,7 @@ export const emptyManualBoxEntry = (): ManualBoxEntry => ({
 });
 
 export type WizardAction =
+  | { type: "RESTORE_DRAFT"; settings: WizardDraftSettings }
   | { type: "SET_TAB"; tab: WizardTab }
   | { type: "SET_STEP"; step: GenerationWizardStep }
   | { type: "SET_LAYOUT"; layout: TemplateId; storyCount?: number }
@@ -884,7 +1235,9 @@ export type WizardAction =
   | { type: "TOGGLE_INLINE_SUBHEADINGS"; value: boolean }
   | { type: "TOGGLE_JUSTIFICATION"; value: boolean }
   | { type: "SET_CATEGORY"; category: NewswireCategory }
+  | { type: "SET_SECONDARY_CATEGORY"; category: NewswireCategory }
   | { type: "SET_LANGUAGE"; language: PageLanguageMode }
+  | { type: "SET_URDU_MODE"; urduMode: boolean }
   | { type: "SET_BYLINE"; name: string }
   | { type: "SET_LOADING"; loading: boolean }
   | { type: "SET_ERROR"; error: string | null }
@@ -897,6 +1250,8 @@ export type WizardAction =
 
 function wizardReducer(state: WizardState, action: WizardAction): WizardState {
   switch (action.type) {
+    case "RESTORE_DRAFT":
+      return { ...state, ...action.settings, loading: false, error: null, step: "layout" };
     case "SET_TAB": {
       if (action.tab === state.tab) {
         return { ...state, error: null };
@@ -948,6 +1303,7 @@ function wizardReducer(state: WizardState, action: WizardAction): WizardState {
       return {
         ...state,
         layoutDesign: action.layout,
+        ...(action.layout === CLIFF_DUAL_SECTION_ID ? { urduMode: false, pageAdvertisements: [] } : {}),
         articleCount: getRequiredNewswireStoryCount(
           state.tab,
           action.layout,
@@ -978,8 +1334,15 @@ function wizardReducer(state: WizardState, action: WizardAction): WizardState {
       return { ...state, professionalJustification: action.value };
     case "SET_CATEGORY":
       return { ...state, category: action.category };
+    case "SET_SECONDARY_CATEGORY":
+      return { ...state, secondaryCategory: action.category, error: null };
     case "SET_LANGUAGE":
-      return { ...state, languageMode: action.language };
+      // Choosing any ordinary language leaves Urdu mode.
+      return { ...state, languageMode: action.language, urduMode: false, error: null };
+    case "SET_URDU_MODE":
+      // languageMode stays "hindi" so every existing branch on it behaves
+      // exactly as it does today; only the Urdu flag changes.
+      return { ...state, urduMode: action.urduMode, languageMode: "hindi" };
     case "SET_BYLINE":
       return { ...state, bylineName: action.name };
     case "SET_LOADING":
@@ -1038,7 +1401,9 @@ function createInitialWizardState(defaultByline: string): WizardState {
     inlineColumnSubheadings: true,
     professionalJustification: true,
     category: "Sports",
+    secondaryCategory: "Business",
     languageMode: "hindi",
+    urduMode: false,
     bylineName: defaultByline,
     loading: false,
     error: null,
@@ -1050,8 +1415,16 @@ function createInitialWizardState(defaultByline: string): WizardState {
 // ─── Props ────────────────────────────────────────────────────────────────────
 
 export type NewswireImportOptions = {
+  sandboxRuntime?: RuntimeLayout;
+  sectionCategories?: readonly [string, string];
   templateId?: TemplateId;
+  insideHeaderHeightOverridePt?: number;
   languageMode?: PageLanguageMode;
+  /** cliffdemo1 Urdu edition. Separate from languageMode on purpose — see the
+   *  wizard state field of the same name. */
+  urduMode?: boolean;
+  /** The Urdu layout this page was generated in, when one was picked. */
+  urduLayoutId?: string;
   bylineName?: string;
   editorialAuthorDefaults?: {
     name: string;
@@ -1076,6 +1449,14 @@ export type NewswireImportOptions = {
   headlineAlignment?: ArticleData["typography"]["headlineAlignment"];
   bodyAlignment?: ArticleData["typography"]["bodyAlignment"];
   professionalJustification?: boolean;
+  categoryPageNumbers?: Record<string, number>;
+  /**
+   * Article id -> the page that article was actually planned onto, for the
+   * skybox's top-row teasers. Wins over categoryPageNumbers, which only says
+   * where a *category* lives and is no promise about this particular story
+   * (see skyboxTeaserPlan.ts).
+   */
+  skyboxTeaserPageByArticleId?: Record<string, number>;
   customLayout?: { slots: any[] };
   /**
    * Set only by the dedicated Advertisement Page tab. Its boxes are cut from
@@ -1134,6 +1515,8 @@ function useLayoutPreviews() {
         top: string;
         width: string;
         height: string;
+        background?: string;
+        color?: string;
       }>
     >();
     for (const layout of [
@@ -1148,7 +1531,7 @@ function useLayoutPreviews() {
       // UPDATE's own masthead is taller than the standard front band, and its
       // inside page's own header+teaser strip is taller than the generic
       // folio strip.
-      const headerReserve =
+      const headerReserve = layout.id === SWADESH_PAGE1_ID ? 77.96/525*1000 :
         isYouthUpdateFrontTemplateId(layout.id)
           ? YOUTH_UPDATE_MASTHEAD_PREVIEW_FRACTION * 1000
           : isYouthUpdateHeaderOnlyInsideTemplateId(layout.id)
@@ -1174,12 +1557,47 @@ function useLayoutPreviews() {
         layout.id,
         preview.slots.map((slot) => ({
           ...slot,
+          ...(layout.id === CLIFF_DUAL_SECTION_ID ? { background: slot.storyNumber === 6 ? CLIFF_DUAL_SECTION_COLORS.yellow : "#FFFFFF", color: CLIFF_DUAL_SECTION_COLORS.ink } : {}),
+          ...(layout.id === SWADESH_PLAIN_NINE_ID ? { background: SWADESH_PLAIN_NINE_COLORS.paper, color: SWADESH_PLAIN_NINE_COLORS.ink } : {}),
+          ...(layout.id === BHOPAL_PAGE2_ID ? {
+            background: slot.storyNumber === 4 ? BHOPAL_PAGE2_COLORS.peach
+              : [8,9].includes(slot.storyNumber) ? BHOPAL_PAGE2_COLORS.paired
+              : slot.storyNumber === 11 ? BHOPAL_PAGE2_COLORS.cream
+              : slot.storyNumber === 2 ? BHOPAL_PAGE2_COLORS.agenda : "#FFFFFF",
+            color: BHOPAL_PAGE2_COLORS.ink,
+          } : {}),
+          ...(layout.id === SWADESH_PAGE1_ID ? { background: slot.storyNumber === 2 ? SWADESH_PAGE1_COLORS.blue : slot.storyNumber === 8 ? SWADESH_PAGE1_COLORS.cream : "#eeeae4", color: slot.storyNumber === 2 ? "#FFFFFF" : SWADESH_PAGE1_COLORS.ink } : {}),
+          ...(layout.id === SHABD_PAGE2_ID ? { background: slot.storyNumber === 9 ? SHABD_PAGE2_COLORS.yellow : "#FFFFFF", color: SHABD_PAGE2_COLORS.ink } : {}),
+          ...(layout.id === SHABD_PAGE3_ID ? { background: slot.storyNumber === 8 ? SHABD_PAGE3_COLORS.green : "#FFFFFF", color: SHABD_PAGE3_COLORS.ink } : {}),
+          ...(layout.id === SHABD_PAGE4_ID ? { background: slot.storyNumber === 3 ? SHABD_PAGE4_COLORS.peach : "#FFFFFF", color: SHABD_PAGE4_COLORS.ink } : {}),
+          ...(layout.id === SHABD_PAGE5_ID ? { background: slot.storyNumber <= 2 ? SHABD_PAGE5_COLORS.rail : slot.storyNumber === 6 ? SHABD_PAGE5_COLORS.grey : "#FFFFFF", color: SHABD_PAGE5_COLORS.ink } : {}),
+          ...(layout.id === SHABD_PAGE6_ID ? { background: slot.storyNumber === 6 ? SHABD_PAGE6_COLORS.grey : slot.storyNumber === 5 ? SHABD_PAGE6_COLORS.blue : "#FFFFFF", color: SHABD_PAGE6_COLORS.ink } : {}),
+          ...(layout.id === SHABD_PAGE7_ID ? { background: slot.storyNumber <= 2 ? SHABD_PAGE7_COLORS.rail : slot.storyNumber === 6 ? SHABD_PAGE7_COLORS.yellow : "#FFFFFF", color: SHABD_PAGE7_COLORS.ink } : {}),
+          ...(layout.id === SHABD_PAGE8_ID ? { background: slot.storyNumber <= 3 ? SHABD_PAGE8_COLORS.rail : slot.storyNumber === 5 ? SHABD_PAGE8_COLORS.pink : "#FFFFFF", color: SHABD_PAGE8_COLORS.ink } : {}),
+          ...(layout.id === SHABD_PAGE1_ID ? { background: "#FFFFFF", color: SHABD_PAGE1_COLORS.ink } : {}),
+          ...(layout.id === SWADESH_PAGE8_ID ? { background: slot.storyNumber === 6 ? SWADESH_PAGE8_COLORS.cream : "#FFFFFF", color: SWADESH_PAGE8_COLORS.ink } : {}),
+          ...(layout.id === SWADESH_PAGE7_ID ? { background: slot.storyNumber === 8 ? SWADESH_PAGE7_COLORS.gray : "#FFFFFF", color: SWADESH_PAGE7_COLORS.ink } : {}),
+          ...(layout.id === SWADESH_PAGE6_ID ? { background: slot.storyNumber === 1 ? SWADESH_PAGE6_COLORS.peach : "#FFFFFF", color: SWADESH_PAGE6_COLORS.ink } : {}),
+          ...(layout.id === SWADESH_PAGE5_ID ? { background: slot.storyNumber === 1 ? SWADESH_PAGE5_COLORS.lavender : "#FFFFFF", color: SWADESH_PAGE5_COLORS.ink } : {}),
+          ...(layout.id === SWADESH_PAGE3_ID ? {
+            background: slot.storyNumber === 2 ? SWADESH_PAGE3_COLORS.sand
+              : slot.storyNumber === 3 ? SWADESH_PAGE3_COLORS.cream
+              : slot.storyNumber === 4 ? SWADESH_PAGE3_COLORS.ice : "#FFFFFF",
+            color: SWADESH_PAGE3_COLORS.ink,
+          } : {}),
+          ...(layout.id === SWADESH_PAGE4_ID ? {
+            background: slot.storyNumber === 7 ? SWADESH_PAGE4_COLORS.zodiac : slot.storyNumber === 2 ? SWADESH_PAGE4_COLORS.ice : "#FFFFFF",
+            color: SWADESH_PAGE4_COLORS.ink,
+          } : {}),
           left: `${(slot.x / 1000) * 100}%`,
           top: `${(slot.y / 1000) * 100}%`,
           width: `${(slot.width / 1000) * 100}%`,
           height: `${(slot.height / 1000) * 100}%`,
         })),
       );
+    }
+    if (isUrduPipelineAvailable()) {
+      for (const [id, slots] of getUrduWizardPreviews()) map.set(id, slots);
     }
     return map;
   }, []);
@@ -1229,10 +1647,10 @@ function FrontPageLayoutScreen({
         {frontPageDesigns.map((layout) => {
           const previewSlots = layoutPreviews.get(layout.id) ?? [];
           const isYouthUpdate = isYouthUpdateFrontTemplateId(layout.id);
-          const mastheadFraction = isYouthUpdate
+          const mastheadFraction = layout.id === SWADESH_PAGE1_ID ? 77.96/525 : isYouthUpdate
             ? YOUTH_UPDATE_MASTHEAD_PREVIEW_FRACTION
             : MASTHEAD_PREVIEW_FRACTION;
-          const mastheadCm = isYouthUpdate
+          const mastheadCm = layout.id === SWADESH_PAGE1_ID ? 7.532 : isYouthUpdate
             ? YOUTH_UPDATE_MASTHEAD_HEIGHT_IN * INCHES_TO_CM
             : FRONT_HEADER_CM;
           const selectLayout = () =>
@@ -1276,7 +1694,7 @@ function FrontPageLayoutScreen({
                   >
                     मास्टहेड {mastheadCm.toFixed(1)}सेमी
                   </div>
-                  {previewSlots.map((slot) => (
+                  {layout.id === SHABD_PAGE6_ID ? <ShabdPage6Preview /> : previewSlots.map((slot) => (
                     <div
                       key={slot.storyNumber}
                       className="layout-preview-slot"
@@ -1285,6 +1703,8 @@ function FrontPageLayoutScreen({
                         top: slot.top,
                         width: slot.width,
                         height: slot.height,
+                        background: slot.background,
+                        color: slot.color,
                       }}
                     >
                       {slot.storyNumber}
@@ -1358,7 +1778,11 @@ function LayoutPickerScreen({
     // page, while the canvas work happens a beat later instead of blocking
     // it. Confirmed live: transition is now instant (0ms) with this order.
     onContinue();
-    setTimeout(() => onGenerateStoryLayout(requiredCount), 0);
+    // Urdu catalogue previews already show their grid. Temporary Hindi
+    // prototype stories trigger needless composition before the real import.
+    if (!isUrduPipelineAvailable() && layout.id !== CLIFF_DUAL_SECTION_ID && layout.id !== SWADESH_PLAIN_NINE_ID && layout.id !== SHABD_PAGE2_ID && layout.id !== SHABD_PAGE3_ID && layout.id !== SHABD_PAGE4_ID && layout.id !== SHABD_PAGE5_ID && layout.id !== SHABD_PAGE6_ID && layout.id !== SHABD_PAGE7_ID && layout.id !== SHABD_PAGE8_ID && layout.id !== SHABD_PAGE1_ID && layout.id !== BHOPAL_PAGE2_ID && layout.id !== SWADESH_PAGE3_ID && layout.id !== SWADESH_PAGE4_ID && layout.id !== SWADESH_PAGE5_ID && layout.id !== SWADESH_PAGE6_ID && layout.id !== SWADESH_PAGE7_ID && layout.id !== SWADESH_PAGE8_ID && layout.id !== SWADESH_PAGE1_ID) {
+      setTimeout(() => onGenerateStoryLayout(requiredCount), 0);
+    }
   };
 
   return (
@@ -1425,7 +1849,7 @@ function LayoutPickerScreen({
               <div className="layout-preview-card">
                 <div className="layout-preview-count-badge">{requiredCount}</div>
                 <div className="layout-preview-frame">
-                  {previewSlots.map((slot) => (
+                  {layout.id === SHABD_PAGE6_ID ? <ShabdPage6Preview /> : previewSlots.map((slot) => (
                     <div
                       key={slot.storyNumber}
                       className="layout-preview-slot"
@@ -1434,6 +1858,8 @@ function LayoutPickerScreen({
                         top: slot.top,
                         width: slot.width,
                         height: slot.height,
+                        background: slot.background,
+                        color: slot.color,
                       }}
                     >
                       {slot.storyNumber}
@@ -2003,7 +2429,10 @@ const ManualBoxSeeder = memo(function ManualBoxSeeder({
 
       <div className="manual-box-diagram-card">
         <div className="manual-box-diagram-frame">
-          {previewSlots.map((slot) => {
+          {state.layoutDesign === SHABD_PAGE6_ID ? <ShabdPage6Preview onSelectStory={number => {
+            const box = boxByStoryNumber.get(number);
+            if (box) setSelectedSlotIndex(box.slotIndex);
+          }} /> : previewSlots.map((slot) => {
             const box = boxByStoryNumber.get(slot.storyNumber);
             if (!box) return null;
             const entry = state.manualBoxEntries[box.slotIndex];
@@ -2069,7 +2498,7 @@ function CategoryScreen({
   // category is already decided and the manual picker below is replaced
   // with a read-only note instead (see getPortalPlannedCategoriesForSelectedPage).
   const plannedCategories = useMemo(() => getPortalPlannedCategoriesForSelectedPage(activePageNumber), [activePageNumber]);
-  const useNmsBundle = wizardPageUsesNmsBundle(state.tab, activePageNumber);
+  const useNmsBundle = state.layoutDesign !== CLIFF_DUAL_SECTION_ID && wizardPageUsesNmsBundle(state.tab, activePageNumber);
 
   // How many boxes are still open for the API to fill, once the manual boxes
   // written on the left are subtracted out — recomputed from the same
@@ -2120,15 +2549,41 @@ function CategoryScreen({
           <button
             key={option.value}
             type="button"
-            className={state.languageMode === option.value ? "selected" : ""}
+            className={!state.urduMode && state.languageMode === option.value ? "selected" : ""}
             onClick={() => dispatch({ type: "SET_LANGUAGE", language: option.value })}
             title={option.description}
           >
             {option.label}
           </button>
         ))}
+        {/* cliffdemo1 only. Gated on the publisher session, so no other
+            publisher can see this button, let alone select it. */}
+        {isUrduPipelineAvailable() && state.layoutDesign !== CLIFF_DUAL_SECTION_ID ? (
+          <button
+            type="button"
+            className={state.urduMode ? "selected" : ""}
+            onClick={() => dispatch({ type: "SET_URDU_MODE", urduMode: true })}
+            title="سارے مضامین اردو میں بنائیں۔"
+          >
+            {"اردو"}
+          </button>
+        ) : null}
       </div>
-      {useNmsBundle ? (
+      {state.layoutDesign === CLIFF_DUAL_SECTION_ID ? (
+        <div data-tour="editor-news-category" style={{ display: "grid", gap: 14, marginBottom: 18 }}>
+          <p>Two categories: each section gets three stories. The lower label updates with its category.</p>
+          <label>Upper category · 3 stories (boxes 1–3)
+            <select aria-label="Upper section category" value={state.category} onChange={e => dispatch({ type: "SET_CATEGORY", category: e.target.value as NewswireCategory })}>
+              {NEWSWIRE_CATEGORIES.map(c => <option key={c} value={c} disabled={c === state.secondaryCategory}>{c}</option>)}
+            </select>
+          </label>
+          <label>Lower category · 3 stories (boxes 4–6)
+            <select aria-label="Lower section category" value={state.secondaryCategory} onChange={e => dispatch({ type: "SET_SECONDARY_CATEGORY", category: e.target.value as NewswireCategory })}>
+              {NEWSWIRE_CATEGORIES.map(c => <option key={c} value={c} disabled={c === state.category}>{c}</option>)}
+            </select>
+          </label>
+        </div>
+      ) : useNmsBundle ? (
         <p className="generation-category-planned-note" data-tour="editor-news-category" style={{ fontSize: 12, color: "#555", fontStyle: "italic", marginBottom: 14 }}>
           Category: {CLIFFDEMO3_NMS_CATEGORY} (cliffdemo3 — NMS bundle से खबरें)
         </p>
@@ -2162,7 +2617,10 @@ function CategoryScreen({
           type="button"
           className="secondary"
           data-tour="editor-load-news"
-          disabled={state.languageMode !== "hindi"}
+          // Urdu mode pins languageMode to "hindi" so the 13 existing branches on
+          // it keep behaving as they always have — which means this guard would
+          // otherwise ENABLE the Hindi preloaded stories on an Urdu page.
+          disabled={state.languageMode !== "hindi" || state.urduMode}
           onClick={onLoadPreloaded}
           title={
             state.languageMode === "hindi"
@@ -2221,12 +2679,24 @@ export const GenerationWizardModal = memo(function GenerationWizardModal({
   preferredTab,
 }: GenerationWizardModalProps) {
   const bylineSyncedRef = useRef(false);
+  const [layoutSource, setLayoutSource] = useState<"system" | "columns" | "mine" | "approved">("system");
   const portalLaunchTabSyncedRef = useRef(false);
   const [state, dispatch] = useReducer(
     wizardReducer,
     defaultBylineName,
     createInitialWizardState,
   );
+
+  const draftSettingsRef = useRef(draftWizardSettings(state));
+  const draftRestoreRevision = useDraftSession(session => session.restoreRevision);
+  const languageRestoreRevisionRef = useRef(draftRestoreRevision);
+  const bylineRestoreRevisionRef = useRef(draftRestoreRevision);
+  draftSettingsRef.current = draftWizardSettings(state);
+  useEffect(() => registerDraftWizard({
+    read: () => draftSettingsRef.current,
+    restore: settings => dispatch({ type: "RESTORE_DRAFT", settings }),
+  }), []);
+  useEffect(() => { notifyDraftWizard(draftSettingsRef.current); }, [state]);
 
   useEffect(() => {
     if (!open) {
@@ -2260,22 +2730,41 @@ export const GenerationWizardModal = memo(function GenerationWizardModal({
     }
   }, [open, preferredTab, activePageNumber]);
 
+  const cliffCategoryPlanRef = useRef("");
+  useEffect(() => {
+    if (!open || state.layoutDesign !== CLIFF_DUAL_SECTION_ID) { cliffCategoryPlanRef.current = ""; return; }
+    if (cliffCategoryPlanRef.current === String(activePageNumber)) return;
+    cliffCategoryPlanRef.current = String(activePageNumber);
+    const planned = getPortalPlannedCategoriesForSelectedPage(activePageNumber);
+    const hasPair = planned.length >= 2 && planned[0] !== planned[1];
+    dispatch({ type: "SET_CATEGORY", category: hasPair ? planned[0] : "Sports" });
+    dispatch({ type: "SET_SECONDARY_CATEGORY", category: hasPair ? planned[1] : "Business" });
+  }, [open, state.layoutDesign, activePageNumber]);
+
   // Sync language mode from document settings (only once)
   useEffect(() => {
+    if (languageRestoreRevisionRef.current !== draftRestoreRevision) {
+      languageRestoreRevisionRef.current = draftRestoreRevision;
+      return;
+    }
     if (defaultLanguageMode && defaultLanguageMode !== state.languageMode) {
       dispatch({ type: "SET_LANGUAGE", language: defaultLanguageMode });
     }
   // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [defaultLanguageMode]);
+  }, [defaultLanguageMode, draftRestoreRevision]);
 
   // Sync byline from document settings (only once)
   useEffect(() => {
+    if (bylineRestoreRevisionRef.current !== draftRestoreRevision) {
+      bylineRestoreRevisionRef.current = draftRestoreRevision;
+      return;
+    }
     if (!bylineSyncedRef.current && !state.bylineName.trim() && defaultBylineName) {
       bylineSyncedRef.current = true;
       dispatch({ type: "SET_BYLINE", name: defaultBylineName });
     }
   // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [defaultBylineName]);
+  }, [defaultBylineName, draftRestoreRevision]);
 
   // Lazy layout previews — computed only when modal opens
   const layoutPreviews = useLayoutPreviews();
@@ -2293,8 +2782,21 @@ export const GenerationWizardModal = memo(function GenerationWizardModal({
     const effectiveSubheadingStyle = isYouthUpdateFront ? NEWSWIRE_SUBHEADING_PRESETS[0] : state.subheadingStyle;
     return {
       templateId: state.layoutDesign,
+      ...(state.layoutDesign === CLIFF_DUAL_SECTION_ID ? { sectionCategories: [state.category, state.secondaryCategory] as const } : {}),
       pageKind: state.tab === "front" ? "front" : state.tab === "editorial" ? "editorial" : "inside",
       languageMode: state.languageMode,
+      urduMode: state.urduMode,
+      /* The Urdu layout the chosen design means. Two Urdu designs can share a
+         backing template (7A and 7E both need seven frames), so the reverse
+         lookup is ambiguous by template alone — resolve it here, where the
+         picked design object is still in hand, and let it travel as its own
+         value. Undefined for every non-Urdu session, which leaves the page on
+         pickUrduLayoutId's rotation. */
+      urduLayoutId: state.urduMode
+        ? (state.tab === "front" ? URDU_WIZARD_FRONT_DESIGNS : URDU_WIZARD_INSIDE_DESIGNS).find(
+            (design) => design.id === state.layoutDesign,
+          )?.urduLayoutId
+        : undefined,
       bylineName: state.bylineName,
       colouredHeadings: isYouthUpdateFront ? false : state.colouredHeadings,
       tintedStoryBackground: state.tintedStoryBackground,
@@ -2352,7 +2854,64 @@ export const GenerationWizardModal = memo(function GenerationWizardModal({
     return { stories };
   }, [state.tab, state.layoutDesign, state.manualBoxEntries]);
 
+  const handleLoadPlannerMyNews = useCallback(async () => {
+    dispatch({ type: "SET_LOADING", loading: true });
+    dispatch({ type: "RESET_ERROR" });
+    try {
+      const plan = getPortalPlannedPageEntry(activePageNumber);
+      const pool = await loadPlannerMyNews(plan, state.urduMode ? "urdu" : state.languageMode);
+      const count = getRequiredNewswireStoryCount(state.tab, state.layoutDesign, state.articleCount);
+      const exclusions = await loadIssueArticleExclusions(readPortalIssueArticleSession());
+      const stories = collectFreshStories(pool, count, exclusions);
+      if (stories.length < count) throw new Error(`Only ${stories.length} unused My News stories match this page's link, category and language; ${count} are needed. Submit more stories or choose fewer boxes.`);
+      const options = buildImportOptions();
+      if (state.layoutDesign === CLIFF_DUAL_SECTION_ID) options.sectionCategories = validateCliffSectionCategories(plan.categories);
+      onImportNewswireStories("My News", stories, options);
+      onClose();
+    } catch (error) {
+      dispatch({ type: "SET_ERROR", error: error instanceof Error ? error.message : "My News could not be loaded." });
+    } finally { dispatch({ type: "SET_LOADING", loading: false }); }
+  }, [activePageNumber, state.urduMode, state.languageMode, state.tab, state.layoutDesign, state.articleCount, buildImportOptions, onImportNewswireStories, onClose]);
+
+  const handleLoadCliffSections = useCallback(async (preloaded = false) => {
+    if (usesPlannerMyNews(getPortalPlannedPageEntry(activePageNumber))) return handleLoadPlannerMyNews();
+    dispatch({ type: "SET_LOADING", loading: true });
+    dispatch({ type: "RESET_ERROR" });
+    try {
+      const pair = validateCliffSectionCategories([state.category, state.secondaryCategory]);
+      if (preloaded && state.languageMode !== "hindi") throw new Error("Preloaded stories are available in Hindi only.");
+      const manual = getManualBoxStories();
+      if ("error" in manual) throw new Error(manual.error);
+      const exclusions = await loadIssueArticleExclusions(readPortalIssueArticleSession());
+      manual.stories.forEach(a => addIssueArticleToExclusions(a, exclusions));
+      const stories = [...manual.stories];
+      for (const [section, category] of pair.entries()) {
+        const manualCount = manual.stories.filter(a => ((a.manualTargetStoryNumber || 1) <= 3 ? 0 : 1) === section).length;
+        const needed = 3 - manualCount;
+        if (!needed) continue;
+        let candidates: NewswireStory[];
+        if (preloaded) candidates = selectFreshFallbackStories(category, needed, exclusions);
+        else {
+          const response = await fetch(`/api/newswire?category=${encodeURIComponent(category)}&language=${state.languageMode}&limit=18`);
+          const payload = await response.json();
+          if (!response.ok || payload?.success === false || !Array.isArray(payload?.data) || payload.meta?.baseUrl === "fallback") {
+            throw new Error(`Live ${category} news is unavailable. No substitute category was used.`);
+          }
+          candidates = collectFreshStories(shuffleNewswireStories(payload.data.filter((a: NewswireStory) => a.category.trim().toLowerCase() === category.toLowerCase())), needed, exclusions);
+        }
+        if (candidates.length < needed) throw new Error(`Only ${candidates.length} ${category} articles are available for ${needed} empty boxes in its section.`);
+        stories.push(...candidates);
+      }
+      onImportNewswireStories(pair.join(" + "), stories, buildImportOptions());
+      onClose();
+    } catch (error) {
+      dispatch({ type: "SET_ERROR", error: error instanceof Error ? error.message : "Unable to load the two sections." });
+    } finally { dispatch({ type: "SET_LOADING", loading: false }); }
+  }, [handleLoadPlannerMyNews, activePageNumber, state.category, state.secondaryCategory, state.languageMode, getManualBoxStories, buildImportOptions, onImportNewswireStories, onClose]);
+
   const handleLoadLive = useCallback(async () => {
+    if (usesPlannerMyNews(getPortalPlannedPageEntry(activePageNumber))) return handleLoadPlannerMyNews();
+    if (state.layoutDesign === CLIFF_DUAL_SECTION_ID) return handleLoadCliffSections();
     dispatch({ type: "SET_LOADING", loading: true });
     dispatch({ type: "RESET_ERROR" });
     try {
@@ -2370,7 +2929,9 @@ export const GenerationWizardModal = memo(function GenerationWizardModal({
 
       for (const category of fetchCategories) {
         const response = await fetch(
-          `/api/newswire?category=${encodeURIComponent(category)}&language=${state.languageMode}&limit=${Math.ceil(needed * 1.8) + 6}`,
+          state.urduMode
+            ? buildUrduNewswireUrl(category, Math.ceil(needed * 1.8) + 6)
+            : `/api/newswire?category=${encodeURIComponent(category)}&language=${state.languageMode}&limit=${Math.ceil(needed * 1.8) + 6}`,
         );
         const payload = (await response.json().catch(() => null)) as {
           success?: boolean;
@@ -2403,7 +2964,25 @@ export const GenerationWizardModal = memo(function GenerationWizardModal({
         livePool.push(...payload.data);
       }
 
-      const liveStories = collectFreshStories(shuffleNewswireStories(livePool), needed, exclusions);
+      // A story the skybox front page promised to this page is placed first,
+      // ahead of anything the shuffle would otherwise pick -- that promise is
+      // the whole reason the teaser carries a page number. Its ledger row is
+      // scoped to this page, so it was never in `exclusions` to begin with.
+      const reservedForThisPage = resolveReservedArticles(
+        getReservedRecordsForPage(await loadIssueArticleRecords(issueSession), activePageNumber),
+        livePool,
+      ).found;
+      for (const article of reservedForThisPage) {
+        addIssueArticleToExclusions(article, exclusions);
+      }
+      const liveStories = [
+        ...reservedForThisPage,
+        ...collectFreshStories(
+          shuffleNewswireStories(livePool),
+          Math.max(0, needed - reservedForThisPage.length),
+          exclusions,
+        ),
+      ];
       if (liveStories.length < needed) {
         // fetchCategories (what was actually queried, e.g. the Settings-
         // configured category) rather than state.category -- the wizard's
@@ -2425,9 +3004,10 @@ export const GenerationWizardModal = memo(function GenerationWizardModal({
     } finally {
       dispatch({ type: "SET_LOADING", loading: false });
     }
-  }, [state.category, state.languageMode, state.articleCount, state.layoutDesign, state.tab, activePageNumber, buildImportOptions, onImportNewswireStories, onClose, getManualBoxStories]);
+  }, [handleLoadPlannerMyNews, activePageNumber, state.category, state.languageMode, state.articleCount, state.layoutDesign, state.tab, buildImportOptions, onImportNewswireStories, onClose, getManualBoxStories, handleLoadCliffSections]);
 
   const handleLoadNmsBundle = useCallback(async () => {
+    if (usesPlannerMyNews(getPortalPlannedPageEntry(activePageNumber))) return handleLoadPlannerMyNews();
     dispatch({ type: "SET_LOADING", loading: true });
     dispatch({ type: "RESET_ERROR" });
     try {
@@ -2479,13 +3059,22 @@ export const GenerationWizardModal = memo(function GenerationWizardModal({
     } finally {
       dispatch({ type: "SET_LOADING", loading: false });
     }
-  }, [state.languageMode, state.articleCount, state.layoutDesign, state.tab, buildImportOptions, onImportNewswireStories, onClose, getManualBoxStories]);
+  }, [handleLoadPlannerMyNews, activePageNumber, state.languageMode, state.articleCount, state.layoutDesign, state.tab, buildImportOptions, onImportNewswireStories, onClose, getManualBoxStories]);
 
   const handleLoadPreloaded = useCallback(async () => {
+    if (usesPlannerMyNews(getPortalPlannedPageEntry(activePageNumber))) return handleLoadPlannerMyNews();
+    if (state.layoutDesign === CLIFF_DUAL_SECTION_ID) return handleLoadCliffSections(true);
     dispatch({ type: "RESET_ERROR" });
     try {
-      if (state.languageMode !== "hindi") {
-        throw new Error("तैयार खबरें सिर्फ़ हिंदी में हैं। अंग्रेज़ी या द्विभाषी पन्नों के लिए पन्ना बनाएं इस्तेमाल करें।");
+      // `|| state.urduMode` is load-bearing: Urdu mode keeps languageMode at
+      // "hindi", so without it these Hindi-only fallback stories would load
+      // straight into an Urdu page.
+      if (state.languageMode !== "hindi" || state.urduMode) {
+        throw new Error(
+          state.urduMode
+            ? "تیار خبریں صرف ہندی میں ہیں۔"
+            : "तैयार खबरें सिर्फ़ हिंदी में हैं। अंग्रेज़ी या द्विभाषी पन्नों के लिए पन्ना बनाएं इस्तेमाल करें।",
+        );
       }
       const manualResult = getManualBoxStories();
       if ("error" in manualResult) {
@@ -2506,7 +3095,7 @@ export const GenerationWizardModal = memo(function GenerationWizardModal({
         error: error instanceof Error ? error.message : "तैयार खबरें लोड नहीं हो सकीं।",
       });
     }
-  }, [state.category, state.articleCount, state.languageMode, state.layoutDesign, state.tab, activePageNumber, buildImportOptions, onImportNewswireStories, onClose, getManualBoxStories]);
+  }, [handleLoadPlannerMyNews, activePageNumber, state.category, state.articleCount, state.languageMode, state.layoutDesign, state.tab, buildImportOptions, onImportNewswireStories, onClose, getManualBoxStories, handleLoadCliffSections]);
 
   /**
    * Front page only: a real front page mixes categories (a national lead,
@@ -2517,6 +3106,7 @@ export const GenerationWizardModal = memo(function GenerationWizardModal({
    * which category a story carries) sort out which article lands where.
    */
   const handleLoadLiveMixed = useCallback(async () => {
+    if (usesPlannerMyNews(getPortalPlannedPageEntry(activePageNumber))) return handleLoadPlannerMyNews();
     dispatch({ type: "SET_LOADING", loading: true });
     dispatch({ type: "RESET_ERROR" });
     try {
@@ -2529,19 +3119,42 @@ export const GenerationWizardModal = memo(function GenerationWizardModal({
       const needed = Math.max(0, requiredArticleCount - manualResult.stories.length);
       const issueSession = readPortalIssueArticleSession();
       const exclusions = await loadIssueArticleExclusions(issueSession);
+      const isEnglishSkybox =
+        state.layoutDesign === SKYBOX_TEMPLATE_ID &&
+        state.languageMode === "english" &&
+        !state.urduMode;
       if (needed === 0) {
         onImportNewswireStories("Mixed", manualResult.stories, buildImportOptions());
         onClose();
         return;
       }
 
-      const categoryTargets = computeWeightedCategoryTargets(needed).filter((entry) => entry.target > 0);
+      // The skybox's top row is four "turn to page N" teasers, so those four
+      // stories are planned against the page plan and lead the import; every
+      // other front layout is untouched.
+      const skybox = await planSkyboxTeasersForFrontPage({
+        templateId: state.layoutDesign,
+        exclusions,
+        fetchCategory: (category, limit) => fetchWizardCategoryStories(category, limit, state.urduMode, state.languageMode),
+        teaserFetchLimit: isEnglishSkybox ? 60 : undefined,
+        isArticleUsable: (article) => state.languageMode === "bilingual"
+          ? hasMeaningfulLocalizedContent(article, "english", 1000) && hasMeaningfulLocalizedContent(article, "hindi", 1000)
+          : hasMeaningfulLocalizedContent(article, state.languageMode, 1000),
+      });
+      for (const article of skybox?.articles ?? []) {
+        addIssueArticleToExclusions(article, exclusions);
+      }
+
+      const regularNeeded = Math.max(0, needed - (skybox?.articles.length ?? 0));
+      const categoryTargets = computeWeightedCategoryTargets(Math.max(regularNeeded, 1)).filter((entry) => entry.target > 0);
 
       const perCategoryResults = await Promise.all(
         categoryTargets.map(async ({ category, target }): Promise<{ category: NewswireCategory; target: number; stories: NewswireStory[] }> => {
           try {
             const response = await fetch(
-              `/api/newswire?category=${encodeURIComponent(category)}&language=${state.languageMode}&limit=${target * 2 + 4}`,
+              state.urduMode
+                ? buildUrduNewswireUrl(category, target * 2 + 4)
+                : `/api/newswire?category=${encodeURIComponent(category)}&language=${state.languageMode}&limit=${isEnglishSkybox ? Math.max(50, target * 10 + 20) : target * 2 + 4}`,
             );
             const payload = (await response.json().catch(() => null)) as {
               success?: boolean;
@@ -2557,7 +3170,11 @@ export const GenerationWizardModal = memo(function GenerationWizardModal({
             if (payload.meta?.baseUrl === "fallback") {
               return { category, target, stories: [] };
             }
-            return { category, target, stories: payload.data };
+            return {
+              category,
+              target,
+              stories: isEnglishSkybox ? payload.data.filter(hasMeaningfulEnglishWizardContent) : payload.data,
+            };
           } catch {
             return { category, target, stories: [] };
           }
@@ -2568,19 +3185,76 @@ export const GenerationWizardModal = memo(function GenerationWizardModal({
         perCategoryResults.flatMap(({ target, stories }) =>
           collectFreshStories(shuffleNewswireStories(stories), target, exclusions),
         ),
-      ).slice(0, needed);
+      ).slice(0, regularNeeded);
 
-      if (liveArticles.length === 0) {
+      if (liveArticles.length < regularNeeded) {
+        liveArticles.push(
+          ...collectFreshStories(
+            shuffleNewswireStories(perCategoryResults.flatMap(({ stories }) => stories)),
+            regularNeeded - liveArticles.length,
+            exclusions,
+          ),
+        );
+      }
+
+      if (liveArticles.length < regularNeeded) {
+        const fetchedCategories = new Set(categoryTargets.map((entry) => entry.category));
+        const fillerCategories = shuffleNewswireStories(
+          NEWSWIRE_CATEGORIES.filter((category) => !fetchedCategories.has(category)),
+        );
+        for (const category of fillerCategories) {
+          if (liveArticles.length >= regularNeeded) break;
+          const stories = await fetchWizardCategoryStories(
+            category,
+            isEnglishSkybox ? 60 : Math.max(8, (regularNeeded - liveArticles.length) * 2 + 4),
+            state.urduMode,
+            state.languageMode,
+          );
+          liveArticles.push(
+            ...collectFreshStories(
+              shuffleNewswireStories(isEnglishSkybox ? stories.filter(hasMeaningfulEnglishWizardContent) : stories),
+              regularNeeded - liveArticles.length,
+              exclusions,
+            ),
+          );
+        }
+      }
+
+      if (
+        liveArticles.length < regularNeeded &&
+        isEnglishSkybox
+      ) {
+        const allCategoryResults = await Promise.all(
+          NEWSWIRE_CATEGORIES.map((category) => fetchWizardCategoryStories(category, 80, false, "english")),
+        );
+        liveArticles.push(
+          ...collectLocallyFreshStories(
+            shuffleNewswireStories(allCategoryResults.flat().filter(hasMeaningfulEnglishWizardContent)),
+            regularNeeded - liveArticles.length,
+            [...manualResult.stories, ...(skybox?.articles ?? []), ...liveArticles],
+          ),
+        );
+      }
+
+      if ((skybox?.articles.length ?? 0) + liveArticles.length === 0) {
         throw new Error("लाइव न्यूज़वायर अभी उपलब्ध नहीं है। 'तैयार खबरें' का उपयोग करें, या फिर से कोशिश करें।");
       }
 
-      const liveStories = liveArticles;
-      if (liveStories.length < needed) {
+      const liveStories = liveArticles.slice(0, regularNeeded);
+      const availableStories = (skybox?.articles.length ?? 0) + liveStories.length;
+      if (availableStories < needed) {
         throw new Error(
-          `Only ${liveStories.length} live mixed articles are available for ${needed} empty boxes. No preloaded articles were used.`,
+          `Only ${availableStories} live mixed articles are available for ${needed} empty boxes. No preloaded articles were used.`,
         );
       }
-      onImportNewswireStories("Mixed", [...manualResult.stories, ...liveStories], buildImportOptions());
+      const importOptions = buildImportOptions();
+      onImportNewswireStories(
+        "Mixed",
+        skybox
+          ? [...skybox.articles, ...manualResult.stories, ...liveStories].slice(0, requiredArticleCount)
+          : [...manualResult.stories, ...liveStories],
+        skybox ? { ...importOptions, skyboxTeaserPageByArticleId: skybox.badges } : importOptions,
+      );
       onClose();
     } catch (error) {
       dispatch({
@@ -2590,13 +3264,21 @@ export const GenerationWizardModal = memo(function GenerationWizardModal({
     } finally {
       dispatch({ type: "SET_LOADING", loading: false });
     }
-  }, [state.articleCount, state.languageMode, state.layoutDesign, state.tab, buildImportOptions, onImportNewswireStories, onClose, getManualBoxStories]);
+  }, [handleLoadPlannerMyNews, activePageNumber, state.articleCount, state.languageMode, state.layoutDesign, state.tab, state.urduMode, buildImportOptions, onImportNewswireStories, onClose, getManualBoxStories]);
 
   const handleLoadPreloadedMixed = useCallback(async () => {
+    if (usesPlannerMyNews(getPortalPlannedPageEntry(activePageNumber))) return handleLoadPlannerMyNews();
     dispatch({ type: "RESET_ERROR" });
     try {
-      if (state.languageMode !== "hindi") {
-        throw new Error("तैयार खबरें सिर्फ़ हिंदी में हैं। अंग्रेज़ी या द्विभाषी पन्नों के लिए पन्ना बनाएं इस्तेमाल करें।");
+      // `|| state.urduMode` is load-bearing: Urdu mode keeps languageMode at
+      // "hindi", so without it these Hindi-only fallback stories would load
+      // straight into an Urdu page.
+      if (state.languageMode !== "hindi" || state.urduMode) {
+        throw new Error(
+          state.urduMode
+            ? "تیار خبریں صرف ہندی میں ہیں۔"
+            : "तैयार खबरें सिर्फ़ हिंदी में हैं। अंग्रेज़ी या द्विभाषी पन्नों के लिए पन्ना बनाएं इस्तेमाल करें।",
+        );
       }
       const manualResult = getManualBoxStories();
       if ("error" in manualResult) {
@@ -2623,7 +3305,7 @@ export const GenerationWizardModal = memo(function GenerationWizardModal({
         error: error instanceof Error ? error.message : "तैयार खबरें लोड नहीं हो सकीं।",
       });
     }
-  }, [state.articleCount, state.languageMode, state.layoutDesign, state.tab, buildImportOptions, onImportNewswireStories, onClose, getManualBoxStories]);
+  }, [handleLoadPlannerMyNews, activePageNumber, state.articleCount, state.languageMode, state.layoutDesign, state.tab, buildImportOptions, onImportNewswireStories, onClose, getManualBoxStories]);
 
   // ── Step header text ───────────────────────────────────────────────────────
 
@@ -2708,8 +3390,15 @@ export const GenerationWizardModal = memo(function GenerationWizardModal({
               ))}
             </div>
 
+            {state.step === "layout" ? <div className="generation-wizard-tabs" role="tablist" aria-label="Layout sources">
+              {([ ["system", "System Layouts"], ["columns", "Column Layouts"], ["mine", "My Layouts"], ["approved", "New Layouts"] ] as const).map(([source,label]) => <button key={source} type="button" role="tab" aria-selected={layoutSource===source} className={`generation-wizard-tab${layoutSource===source?" active":""}`} onClick={()=>{setLayoutSource(source);if(source==="columns")dispatch({type:"SET_LAYOUT_DESIGN_CATEGORY",layoutDesignCategory:"advanced"});}}>{label}</button>)}
+            </div> : null}
+            {state.step === "layout" && (layoutSource === "mine" || layoutSource === "approved") ? <SandboxLibrary newsPlan={getPortalPlannedPageEntry(activePageNumber)} source={layoutSource === "mine" ? "mine" : "approved"} pageKind={state.tab === "front" ? "front" : "inside"} onUse={(runtime:RuntimeLayout,articles,languageMode)=>{
+              onImportNewswireStories("Custom layout",articles,{...buildImportOptions(),templateId:undefined,pageKind:runtime.pageKind,languageMode,customLayout:runtime,sandboxRuntime:runtime});onClose();
+            }}/> : null}
+            {usesPlannerMyNews(getPortalPlannedPageEntry(activePageNumber)) ? <p role="status">My News / {getPortalPlannedPageEntry(activePageNumber).myNewsIntakeLinkId ? "Selected intake link" : "All My News"} / {getPortalPlannedPageEntry(activePageNumber).categories.join(" + ") || "All categories"}</p> : null}
             {/* Layout step — front page draws from its own catalogue */}
-            {state.step === "layout" ? (
+            {state.step === "layout" && layoutSource !== "mine" && layoutSource !== "approved" ? (
               state.tab === "front" ? (
                 <FrontPageLayoutScreen
                   state={state}

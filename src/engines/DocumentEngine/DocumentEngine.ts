@@ -1,4 +1,22 @@
 import { prototypeArticle } from "@/data/prototypeArticle";
+import { CLIFF_DUAL_SECTION_ID } from "@/engines/TemplateLayout/CliffDualSection";
+import { SWADESH_PLAIN_NINE_ID } from "@/engines/TemplateLayout/SwadeshPlainNine";
+import { BHOPAL_PAGE2_ID } from "@/engines/BhopalPage2/BhopalPage2Geometry";
+import { SWADESH_PAGE3_ID } from "@/engines/SwadeshPage3/SwadeshPage3Geometry";
+import { SWADESH_PAGE5_ID } from "@/engines/SwadeshPage5/SwadeshPage5Geometry";
+import { SWADESH_PAGE6_ID } from "@/engines/SwadeshPage6/SwadeshPage6Geometry";
+import { SWADESH_PAGE1_ID } from "@/engines/SwadeshPage1/SwadeshPage1Geometry";
+import { SHABD_PAGE2_ID } from "@/engines/ShabdPage2/ShabdPage2Geometry";
+import { SHABD_PAGE3_ID } from "@/engines/ShabdPage3/ShabdPage3Geometry";
+import { SHABD_PAGE4_ID } from "@/engines/ShabdPage4/ShabdPage4Geometry";
+import { SHABD_PAGE5_ID } from "@/engines/ShabdPage5/ShabdPage5Geometry";
+import { SHABD_PAGE6_ID } from "@/engines/ShabdPage6/ShabdPage6Geometry";
+import { SHABD_PAGE7_ID } from "@/engines/ShabdPage7/ShabdPage7Geometry";
+import { SHABD_PAGE8_ID } from "@/engines/ShabdPage8/ShabdPage8Geometry";
+import { SHABD_PAGE1_ID } from "@/engines/ShabdPage1/ShabdPage1Geometry";
+import { SWADESH_PAGE8_ID } from "@/engines/SwadeshPage8/SwadeshPage8Geometry";
+import { SWADESH_PAGE7_ID } from "@/engines/SwadeshPage7/SwadeshPage7Geometry";
+import { SWADESH_PAGE4_ID } from "@/engines/SwadeshPage4/SwadeshPage4Geometry";
 import { normalizeContainerStyles } from "@/engines/ContainerBackground/ContainerBackgroundEngine";
 import {
   createDefaultLayers,
@@ -117,6 +135,64 @@ export const createStoryObjectFromFrame = (
   status: frame.status,
   locked: frame.locked,
   hidden: frame.hidden,
+  ...(frame.articleData.referenceEdits ? { referenceEdits: structuredClone(frame.articleData.referenceEdits) } : {}),
+  ...(frame.compositionSettings.sandbox || frame.compositionSettings.sandboxArtworkLayer !== undefined
+    ? { sandboxLayout: { settings: structuredClone(frame.compositionSettings), language: frame.contentLanguage } } : {}),
+  ...(frame.compositionSettings.editorialTemplateId === CLIFF_DUAL_SECTION_ID && frame.templateStoryNumber
+    ? { cliffDualSection: { slotNumber: frame.templateStoryNumber, language: frame.contentLanguage,
+      settings: structuredClone(frame.compositionSettings), headlineColor: frame.articleData.headlineColor } } : {}),
+  ...(frame.compositionSettings.editorialTemplateId === SWADESH_PLAIN_NINE_ID && frame.templateStoryNumber
+    ? { swadeshPlainNine: { slotNumber: frame.templateStoryNumber, language: frame.contentLanguage,
+      settings: structuredClone(frame.compositionSettings),
+      colors: { headlineColor: frame.articleData.headlineColor,
+        inlineSubheadingColor: frame.articleData.inlineSubheadingColor,
+        kickerLabelColor: frame.articleData.kickerLabelColor } } } : {}),
+  ...(frame.compositionSettings.editorialTemplateId === SWADESH_PAGE4_ID && frame.templateStoryNumber
+    ? { swadeshPage4: { slotNumber: frame.templateStoryNumber, language: frame.contentLanguage,
+      copy: frame.articleData.swadeshPage4 ? structuredClone(frame.articleData.swadeshPage4) : undefined } } : {}),
+  ...(frame.compositionSettings.editorialTemplateId === SWADESH_PAGE1_ID && frame.templateStoryNumber
+    ? { swadeshPage1: { slotNumber: frame.templateStoryNumber, language: frame.contentLanguage,
+      copy: frame.articleData.swadeshPage1 ? structuredClone(frame.articleData.swadeshPage1) : undefined } }
+    : {}),
+  ...(frame.compositionSettings.editorialTemplateId === SHABD_PAGE2_ID && frame.templateStoryNumber
+    ? { shabdPage2: { slotNumber: frame.templateStoryNumber, language: frame.contentLanguage } } : {}),
+  ...(frame.compositionSettings.editorialTemplateId === SHABD_PAGE3_ID && frame.templateStoryNumber
+    ? { shabdPage3: { slotNumber: frame.templateStoryNumber, language: frame.contentLanguage } } : {}),
+  ...(frame.compositionSettings.editorialTemplateId === SHABD_PAGE4_ID && frame.templateStoryNumber
+    ? { shabdPage4: { slotNumber: frame.templateStoryNumber, language: frame.contentLanguage } } : {}),
+  ...(frame.compositionSettings.editorialTemplateId === SHABD_PAGE5_ID && frame.templateStoryNumber
+    ? { shabdPage5: { slotNumber: frame.templateStoryNumber, language: frame.contentLanguage, summaryBullets: frame.articleData.summaryBullets } } : {}),
+  ...(frame.compositionSettings.editorialTemplateId === SHABD_PAGE6_ID && frame.templateStoryNumber
+    ? { shabdPage6: { slotNumber: frame.templateStoryNumber, language: frame.contentLanguage, summaryBullets: frame.articleData.summaryBullets } } : {}),
+  ...(frame.compositionSettings.editorialTemplateId === SHABD_PAGE7_ID && frame.templateStoryNumber
+    ? { shabdPage7: { slotNumber: frame.templateStoryNumber, language: frame.contentLanguage, summaryBullets: frame.articleData.summaryBullets } } : {}),
+  ...(frame.compositionSettings.editorialTemplateId === SHABD_PAGE8_ID && frame.templateStoryNumber
+    ? { shabdPage8: { slotNumber: frame.templateStoryNumber, language: frame.contentLanguage, summaryBullets: frame.articleData.summaryBullets } } : {}),
+  ...(frame.compositionSettings.editorialTemplateId === SHABD_PAGE1_ID && frame.templateStoryNumber
+    ? { shabdPage1: { slotNumber: frame.templateStoryNumber, language: frame.contentLanguage, summaryBullets: frame.articleData.summaryBullets } } : {}),
+  ...(frame.compositionSettings.editorialTemplateId === SWADESH_PAGE8_ID && frame.templateStoryNumber
+    ? { swadeshPage8: { slotNumber: frame.templateStoryNumber, language: frame.contentLanguage,
+      copy: frame.articleData.swadeshPage8 ? structuredClone(frame.articleData.swadeshPage8) : undefined } }
+    : {}),
+  ...(frame.compositionSettings.editorialTemplateId === SWADESH_PAGE7_ID && frame.templateStoryNumber
+    ? { swadeshPage7: { slotNumber: frame.templateStoryNumber, language: frame.contentLanguage,
+      copy: frame.articleData.swadeshPage7 ? structuredClone(frame.articleData.swadeshPage7) : undefined } }
+    : {}),
+  ...(frame.compositionSettings.editorialTemplateId === SWADESH_PAGE6_ID && frame.templateStoryNumber
+    ? { swadeshPage6: { slotNumber: frame.templateStoryNumber, language: frame.contentLanguage,
+      copy: frame.articleData.swadeshPage6 ? structuredClone(frame.articleData.swadeshPage6) : undefined } }
+    : {}),
+  ...(frame.compositionSettings.editorialTemplateId === SWADESH_PAGE5_ID && frame.templateStoryNumber
+    ? { swadeshPage5: { slotNumber: frame.templateStoryNumber, language: frame.contentLanguage,
+      copy: frame.articleData.swadeshPage5 ? structuredClone(frame.articleData.swadeshPage5) : undefined } }
+    : {}),
+  ...(frame.compositionSettings.editorialTemplateId === SWADESH_PAGE3_ID && frame.templateStoryNumber
+    ? { swadeshPage3: { slotNumber: frame.templateStoryNumber, language: frame.contentLanguage,
+      copy: frame.articleData.swadeshPage3 ? structuredClone(frame.articleData.swadeshPage3) : undefined } }
+    : {}),
+  ...(frame.compositionSettings.editorialTemplateId === BHOPAL_PAGE2_ID && frame.templateStoryNumber
+    ? { bhopalPage2: { slotNumber: frame.templateStoryNumber, language: frame.contentLanguage, portraitSource: frame.articleData.editorPortraitUrl } }
+    : {}),
   headline: cloneRichText(frame.articleData.headline),
   subheadline: cloneRichText(frame.articleData.subheadline),
   body: cloneRichText(frame.articleData.body),
@@ -163,6 +239,8 @@ export const createStoryObjectFromFrame = (
     wrapTextOffset: frame.wrapTextOffset,
   },
   typography: {
+    headlineFontFamily: frame.headlineFontFamily,
+    fontSizeOverrides: frame.fontSizeOverrides,
     headlineFontSize: frame.headlineFontSize,
     subheadlineFontSize: frame.subheadlineFontSize,
     bodyFontSize: frame.bodyFontSize,
@@ -251,6 +329,7 @@ export const createFrameObjectFromStoryFrame = (
     priority: frame.priority,
     columnStart: frame.columnStart,
     columnSpan: frame.columnSpan,
+    templateStoryNumber: frame.templateStoryNumber,
   },
   style: {},
   containerStyle: {},
@@ -285,6 +364,7 @@ export const createStoryPlacementFromFrameObject = (
     priority: frame.geometry.priority ?? "secondary",
     columnStart: frame.geometry.columnStart ?? 1,
     columnSpan: frame.geometry.columnSpan ?? 1,
+    templateStoryNumber: frame.geometry.templateStoryNumber,
     x: frame.bounds.x,
     y: frame.bounds.y,
     width: frame.bounds.width,
@@ -319,6 +399,7 @@ const createFrameObjectFromPlacement = (
     priority: placement.priority,
     columnStart: placement.columnStart,
     columnSpan: placement.columnSpan,
+    templateStoryNumber: placement.templateStoryNumber,
   },
   style: {},
   containerStyle: {},
@@ -474,7 +555,19 @@ export const updateDocumentPageFromStoryFrames = (
 ): NewspaperDocument => {
   const stories = {
     ...document.stories,
-    ...Object.fromEntries(frames.map((frame) => [frame.id, createStoryObjectFromFrame(frame)])),
+    ...Object.fromEntries(
+      frames.map((frame) => {
+        const next = createStoryObjectFromFrame(frame);
+        // A StoryFrame carries no photo reference (createStoryFrameFromDocumentPlacement
+        // only borrows the asset's size, never its id), so the persisted story is the
+        // sole owner of `photo`. Re-creating the story from its frame must therefore
+        // keep the existing photo -- otherwise every box edit (move, image settings,
+        // text) silently blanked the picture. Imports that genuinely change the photo
+        // assign it explicitly after this sync.
+        const previousPhoto = document.stories[frame.id]?.photo ?? null;
+        return [frame.id, previousPhoto ? { ...next, photo: previousPhoto } : next];
+      }),
+    ),
   };
   const frameSync = createFrameSyncForPage(document, frames, pageId);
   const nextFrames = {
@@ -937,6 +1030,17 @@ export const createArticleDataFromStoryObject = (
   story: NewspaperStoryObject,
 ) => ({
   ...prototypeArticle,
+  ...(story.referenceEdits ? { referenceEdits: structuredClone(story.referenceEdits),
+    ...(story.referenceEdits.headlineColor ? { headlineColor: story.referenceEdits.headlineColor } : {}),
+    ...(story.referenceEdits.bodyParagraphs ? { bodyParagraphs: structuredClone(story.referenceEdits.bodyParagraphs) } : {}),
+  } : {}),
+  ...(story.swadeshPage3 ? { swadeshPage3: story.swadeshPage3.copy } : {}),
+  ...(story.swadeshPage5 ? { swadeshPage5: story.swadeshPage5.copy } : {}),
+  ...(story.swadeshPage6 ? { swadeshPage6: story.swadeshPage6.copy } : {}),
+  ...(story.swadeshPage1 ? { swadeshPage1: story.swadeshPage1.copy } : {}),
+  ...(story.swadeshPage8 ? { swadeshPage8: story.swadeshPage8.copy } : {}),
+  ...(story.swadeshPage7 ? { swadeshPage7: story.swadeshPage7.copy } : {}),
+  ...(story.swadeshPage4 ? { swadeshPage4: story.swadeshPage4.copy } : {}),
   kicker: story.richText.kicker,
   strap: story.richText.strap,
   headline: story.headline,

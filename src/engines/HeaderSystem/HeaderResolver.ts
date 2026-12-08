@@ -7,6 +7,7 @@ import type {
 } from "@/types/header";
 import { normalizeHeaderSystemState } from "./HeaderNormalizer";
 import { resolveHeaderTokens } from "./HeaderTokenResolver";
+import { getCliffDualHeaderBottomRatio, isCliffDualHeaderMaster } from "./CliffDualHeader";
 
 const resolveSlot = (
   slot: HeaderTextSlot,
@@ -120,6 +121,9 @@ export const resolvePageHeader = (
     ...headerSet.inside,
     ...effectiveOverride?.inside,
   };
+  if (isCliffDualHeaderMaster(page.masterPage)) {
+    inside.height *= getCliffDualHeaderBottomRatio(page.masterPage);
+  }
 
   const left = resolveSlot(inside.left, context);
   const center = resolveSlot(inside.center, context);

@@ -1,5 +1,7 @@
 import type { TextMeasurementInput, TextMetricsProvider } from "./TypographyTypes";
 
+let measurementRevision=0;
+export const textMeasurementRevision=()=>measurementRevision;
 const contextCache = new Map<string, TextMetricsProvider>();
 
 /**
@@ -34,6 +36,7 @@ const MAX_CACHED_WIDTHS_PER_FONT = 20000;
  * for the rest of the session.
  */
 export const clearTextMeasurementCache = () => {
+  measurementRevision++;
   for (const cache of widthCaches.values()) {
     cache.clear();
   }
@@ -155,6 +158,7 @@ const inkMetricsCaches = new Map<string, Map<string, TextInkMetrics>>();
 
 export const measureTextInkMetrics = (
   input: Pick<TextMeasurementInput, "text" | "fontFamily" | "fontSize" | "fontStyle">,
+  useCache = true,
 ): TextInkMetrics | null => {
   const cacheKey = `${input.fontFamily}:${input.fontSize}:${input.fontStyle ?? "normal"}`;
   let memo = inkMetricsCaches.get(cacheKey);
@@ -163,7 +167,7 @@ export const measureTextInkMetrics = (
     inkMetricsCaches.set(cacheKey, memo);
   }
   const hit = memo.get(input.text);
-  if (hit) return hit;
+  if (useCache && hit) return hit;
 
   const canvas = typeof document !== "undefined" ? document.createElement("canvas") : null;
   const context = canvas?.getContext("2d");
@@ -188,8 +192,10 @@ export const measureTextInkMetrics = (
     fontAscent: Math.max(0, metrics.fontBoundingBoxAscent ?? 0),
     actualAscent: Math.max(0, metrics.actualBoundingBoxAscent ?? 0),
   };
-  if (memo.size >= MAX_CACHED_WIDTHS_PER_FONT) memo.clear();
-  memo.set(input.text, result);
+  if (useCache) {
+    if (memo.size >= MAX_CACHED_WIDTHS_PER_FONT) memo.clear();
+    memo.set(input.text, result);
+  }
   return result;
 };
 
@@ -201,6 +207,14 @@ export const measureTextInkMetrics = (
  * spacing to each inter-word space. Both default to 0, so every existing caller
  * measures exactly as before.
  */
+// CPU profiles show repeated Unicode counting dominates cached width calls.
+// These counts depend only on the unchanged string, never font metrics/provider.
+const spacingCounts=new Map<string,{characters:number;spaces:number}>();
+function textSpacingCounts(text:string){
+  let counts=spacingCounts.get(text);
+  if(!counts){const characters=Array.from(text);counts={characters:characters.length,spaces:characters.reduce((count,character)=>(/\s/u.test(character)?count+1:count),0)};if(spacingCounts.size>=20000)spacingCounts.clear();spacingCounts.set(text,counts);}
+  return counts;
+}
 export const measureTextWidth = (
   input: TextMeasurementInput,
   provider = createCanvasTextMeasure(input.fontFamily, input.fontSize, input.fontStyle),
@@ -213,10 +227,9 @@ export const measureTextWidth = (
     return baseWidth;
   }
 
-  const characters = Array.from(input.text);
-  const trackingWidth = letterSpacing * Math.max(0, characters.length - 1);
-  const wordSpacingWidth =
-    wordSpacing * characters.reduce((count, character) => (/\s/u.test(character) ? count + 1 : count), 0);
+  const counts = textSpacingCounts(input.text);
+  const trackingWidth = letterSpacing * Math.max(0, counts.characters - 1);
+  const wordSpacingWidth = wordSpacing * counts.spaces;
 
   return baseWidth + trackingWidth + wordSpacingWidth;
 };

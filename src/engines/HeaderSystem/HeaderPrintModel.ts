@@ -1,8 +1,10 @@
 import type { NewspaperDocument } from "@/types/document";
+import { SWADESH_PLAIN_NINE_MASTER, fitSwadeshPlainNineHeaderSource } from "@/engines/TemplateLayout/SwadeshPlainNine";
 import type { ResolvedHeaderSlot } from "@/types/header";
 import { richTextToPlainText } from "@/engines/RichText/RichTextUtils";
 import { getHeaderBannerSource } from "./HeaderGeometry";
 import { resolvePageHeader } from "./HeaderResolver";
+import { cropCliffDualHeaderSource, getCliffDualHeaderBottomRatio, isCliffDualHeaderMaster } from "./CliffDualHeader";
 import { getFrontHeaderOverlayGeometry, getInsideHeaderOverlayGeometry } from "./HeaderSlotGeometry";
 import { isLiveHeaderSvgUrl, resolveFrontHeaderSvgSource, resolveInsideHeaderSvgSource } from "./HeaderSvgTemplate";
 
@@ -167,7 +169,7 @@ export const buildHeaderPrintModel = async (
   // content width past that aligned edge on each side (per explicit
   // publisher request, after alignment itself was confirmed correct) --
   // same HEADER_STRETCH_FRACTION as the Konva preview.
-  const HEADER_STRETCH_FRACTION = 0.005;
+  const HEADER_STRETCH_FRACTION = page.masterPage.id === SWADESH_PLAIN_NINE_MASTER.id ? 0 : 0.005;
   const contentX = page.masterPage.contentX * 72;
   const contentWidth = page.masterPage.contentWidth * 72;
   const headerStretch = contentWidth * HEADER_STRETCH_FRACTION;
@@ -198,7 +200,7 @@ export const buildHeaderPrintModel = async (
           imageUrl: header.header.autoTeaserImageUrl,
         })
       : null;
-  const resolvedBannerSource = isLiveFrontSvg && header.header.kind === "front"
+  let resolvedBannerSource = isLiveFrontSvg && header.header.kind === "front"
     ? await resolveFrontHeaderSvgSource(headerBannerSource, {
         place: header.header.eyebrowLeft.text,
         day: header.header.eyebrowRight.text,
@@ -210,6 +212,7 @@ export const buildHeaderPrintModel = async (
         teaserHeadline: frontHeaderTeaser?.headline,
         teaserImageUrl: frontHeaderTeaser?.imageUrl,
         dailyThought: header.dailyThought,
+        absoluteTeaserSlots: header.header.absoluteTeaserSlots,
       }).catch(() => headerBannerSource)
     : isLiveInsideSvg && header.header.kind === "inside"
       ? await resolveInsideHeaderSvgSource(headerBannerSource, {
@@ -220,6 +223,12 @@ export const buildHeaderPrintModel = async (
         }).catch(() => headerBannerSource)
       : headerBannerSource;
 
+  if (page.masterPage.id === SWADESH_PLAIN_NINE_MASTER.id && isLiveInsideSvg && resolvedBannerSource) {
+    resolvedBannerSource = await fitSwadeshPlainNineHeaderSource(resolvedBannerSource);
+  }
+  if (isCliffDualHeaderMaster(page.masterPage) && header.header.kind === "inside" && resolvedBannerSource) {
+    resolvedBannerSource = await cropCliffDualHeaderSource(resolvedBannerSource, getCliffDualHeaderBottomRatio(page.masterPage));
+  }
   const operations: HeaderPrintOperation[] = [];
   const headerBannerOp = imageOp("header-banner", resolvedBannerSource, headerX, frontTopGap, headerWidth, bannerHeight);
   if (headerBannerOp) {

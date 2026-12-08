@@ -6,7 +6,7 @@ export const runtime = "nodejs";
 const allowedProtocols = new Set(["http:", "https:"]);
 const GAUTAM_API_HOST = "103.192.198.73";
 const GAUTAM_ENGLISH_API_KEY =
-  "1f167aa0133f4836b63de2e751228b55a5b730bd95df43379c2901bbe1a7d4d3";
+  process.env.NEWSWIRE_API_KEY || "";
 
 const getGautamApiKey = () =>
   process.env.GAUTAM_NEWS_API_KEY ||
@@ -93,22 +93,35 @@ export async function GET(request: Request) {
   } as const;
   let response: Response | null = null;
   let lastStatus = 0;
+  let lastError = "";
   for (let attempt = 0; attempt < 3; attempt += 1) {
-    response = await fetch(sourceUrl, {
-      cache: "no-store",
-      redirect: "follow",
-      headers: printImageHeaders,
-    });
-    lastStatus = response.status;
-    if (response.ok) {
-      break;
+    try {
+      response = await fetch(sourceUrl, {
+        cache: "no-store",
+        redirect: "follow",
+        headers: printImageHeaders,
+      });
+      lastStatus = response.status;
+      if (response.ok) {
+        break;
+      }
+      response = null;
+    } catch (error) {
+      // A transport-level failure (ECONNRESET, DNS, TLS) rejects rather than
+      // returning a response. Unwrapped, it escaped this loop as an unhandled
+      // 500 and skipped the retries entirely -- so a single reset killed the
+      // image on the first attempt even though two more were available.
+      response = null;
+      lastError = error instanceof Error ? error.message : String(error);
     }
-    response = null;
     await new Promise((resolve) => setTimeout(resolve, 200 * (attempt + 1)));
   }
 
   if (!response) {
-    return NextResponse.json({ error: `Image fetch failed with ${lastStatus}.` }, { status: 502 });
+    return NextResponse.json(
+      { error: `Image fetch failed${lastStatus ? ` with ${lastStatus}` : ""}.${lastError ? ` ${lastError}` : ""}` },
+      { status: 502 },
+    );
   }
 
   const contentType = response.headers.get("content-type") ?? "application/octet-stream";

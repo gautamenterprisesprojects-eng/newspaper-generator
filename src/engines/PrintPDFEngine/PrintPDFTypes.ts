@@ -19,6 +19,7 @@ export type PrintPDFColor = {
 
 export type PrintPDFFontRole =
   | "serif"
+  | "englishBody"
   | "sans"
   | "mono"
   | "bodySerifCondensed"

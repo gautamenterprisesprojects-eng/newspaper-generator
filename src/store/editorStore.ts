@@ -1,5 +1,11 @@
+import {nativeTextOverride} from "@/lib/sandbox/nativeTextOverride";
+import { isCompactEnglishIndianInsidePage, ENGLISH_INDIAN_INSIDE_ROW_GAP_PT, keepsIndianFront8BImageFrame } from "@/engines/TemplateLayout/EnglishIndianInsidePolicy";
+import { adaptReferenceReplacement } from "@/engines/ReferenceEditing/ReferenceEditingNewswire";
+import { isReferenceTemplate, recordReferenceEdit, recordReferenceResize, referenceMinimumSize } from "@/engines/ReferenceEditing/ReferenceEditingModel";
 import { create } from "zustand";
 import { prototypeArticle } from "@/data/prototypeArticle";
+import { applySandboxSlot, artworkData, decorationSources } from "@/lib/sandbox/runtime";
+import type { RuntimeLayout, RuntimeSlot } from "@/lib/sandbox/types";
 import {
   addAdvertisement,
   autoPlaceAdvertisements,
@@ -64,8 +70,47 @@ import {
   getClassWordCapacity,
 } from "@/engines/EditorialLayoutQuality/EditorialSpaceOptimizer";
 import { generateTemplateLayout } from "@/engines/TemplateLayout/TemplateLayoutEngine";
+import { CLIFF_DUAL_SECTION_ID, CLIFF_DUAL_SECTION_MASTER, CLIFF_DUAL_SECTION_BOUNDS, getCliffDualSectionBounds, CLIFF_DUAL_SECTION_DEFAULTS, prepareCliffDualSectionStory, assignCliffSectionArticles } from "@/engines/TemplateLayout/CliffDualSection";
+import { SWADESH_PLAIN_NINE_ID, SWADESH_PLAIN_NINE_MASTER, SWADESH_PLAIN_NINE_BOUNDS, prepareSwadeshPlainNineStory } from "@/engines/TemplateLayout/SwadeshPlainNine";
 import { getSlotInset, getTemplateColumnCount } from "@/engines/TemplateLayout/TemplateRegistry";
 import type { TemplateId } from "@/engines/TemplateLayout/TemplateTypes";
+import { BHOPAL_PAGE2_ID, BHOPAL_PAGE2_MASTER } from "@/engines/BhopalPage2/BhopalPage2Geometry";
+import { prepareBhopalPage2Story } from "@/engines/BhopalPage2/BhopalPage2Story";
+import { SWADESH_PAGE3_ID, SWADESH_PAGE3_MASTER } from "@/engines/SwadeshPage3/SwadeshPage3Geometry";
+import { SWADESH_PAGE5_ID, SWADESH_PAGE5_MASTER } from "@/engines/SwadeshPage5/SwadeshPage5Geometry";
+import { SWADESH_PAGE6_ID, SWADESH_PAGE6_MASTER } from "@/engines/SwadeshPage6/SwadeshPage6Geometry";
+import { SWADESH_PAGE1_ID, SWADESH_PAGE1_MASTER } from "@/engines/SwadeshPage1/SwadeshPage1Geometry";
+import { SHABD_PAGE2_ID, SHABD_PAGE2_MASTER, SHABD_PAGE2_SLOTS } from "@/engines/ShabdPage2/ShabdPage2Geometry";
+import { prepareShabdPage2Story, selectShabdPage2Headline } from "@/engines/ShabdPage2/ShabdPage2Story";
+import { SHABD_PAGE3_ID, SHABD_PAGE3_MASTER, SHABD_PAGE3_SLOTS } from "@/engines/ShabdPage3/ShabdPage3Geometry";
+import { prepareShabdPage3Story, selectShabdPage3Headline } from "@/engines/ShabdPage3/ShabdPage3Story";
+import { SHABD_PAGE4_ID, SHABD_PAGE4_MASTER, SHABD_PAGE4_SLOTS } from "@/engines/ShabdPage4/ShabdPage4Geometry";
+import { prepareShabdPage4Story, selectShabdPage4Headline, selectShabdPage4Body } from "@/engines/ShabdPage4/ShabdPage4Story";
+import { SHABD_PAGE5_ID, SHABD_PAGE5_MASTER, SHABD_PAGE5_SLOTS } from "@/engines/ShabdPage5/ShabdPage5Geometry";
+import { prepareShabdPage5Story, selectShabdPage5Headline, selectShabdPage5Body, prepareShabdPage5Newswire, selectShabdPage5Topics } from "@/engines/ShabdPage5/ShabdPage5Story";
+import { SHABD_PAGE6_ID, SHABD_PAGE6_MASTER, SHABD_PAGE6_SLOTS } from "@/engines/ShabdPage6/ShabdPage6Geometry";
+import { prepareShabdPage6Story, selectShabdPage6Headline, selectShabdPage6Body, selectShabdPage6Topics, prepareShabdPage6Newswire } from "@/engines/ShabdPage6/ShabdPage6Story";
+import { SHABD_PAGE7_ID, SHABD_PAGE7_MASTER, SHABD_PAGE7_SLOTS } from "@/engines/ShabdPage7/ShabdPage7Geometry";
+import { prepareShabdPage7Story, selectShabdPage7Headline, selectShabdPage7Body, selectShabdPage7Topics, prepareShabdPage7Newswire } from "@/engines/ShabdPage7/ShabdPage7Story";
+import { SHABD_PAGE8_ID, SHABD_PAGE8_MASTER, SHABD_PAGE8_SLOTS } from "@/engines/ShabdPage8/ShabdPage8Geometry";
+import { prepareShabdPage8Story, selectShabdPage8Headline, selectShabdPage8Body, selectShabdPage8Topics, prepareShabdPage8Newswire } from "@/engines/ShabdPage8/ShabdPage8Story";
+import { SHABD_PAGE1_ID, SHABD_PAGE1_MASTER, SHABD_PAGE1_SLOTS } from "@/engines/ShabdPage1/ShabdPage1Geometry";
+import { prepareShabdPage1Story, selectShabdPage1Headline, selectShabdPage1Body, selectShabdPage1Topics, prepareShabdPage1Newswire } from "@/engines/ShabdPage1/ShabdPage1Story";
+import { SWADESH_PAGE8_ID, SWADESH_PAGE8_MASTER } from "@/engines/SwadeshPage8/SwadeshPage8Geometry";
+import { SWADESH_PAGE7_ID, SWADESH_PAGE7_MASTER } from "@/engines/SwadeshPage7/SwadeshPage7Geometry";
+import { createSwadeshPage1Copy, prepareSwadeshPage1Story, selectSwadeshPage1Headline } from "@/engines/SwadeshPage1/SwadeshPage1Story";
+import { createSwadeshPage8Copy, prepareSwadeshPage8Story, selectSwadeshPage8Headline } from "@/engines/SwadeshPage8/SwadeshPage8Story";
+import { createSwadeshPage7Copy, prepareSwadeshPage7Story, selectSwadeshPage7Headline } from "@/engines/SwadeshPage7/SwadeshPage7Story";
+import { fitSwadeshPage1Newswire } from "@/engines/SwadeshPage1/fitSwadeshPage1Newswire";
+import { fitSwadeshPage8Newswire } from "@/engines/SwadeshPage8/fitSwadeshPage8Newswire";
+import { fitSwadeshPage7Newswire } from "@/engines/SwadeshPage7/fitSwadeshPage7Newswire";
+import { createSwadeshPage6Copy, prepareSwadeshPage6Story, selectSwadeshPage6Headline } from "@/engines/SwadeshPage6/SwadeshPage6Story";
+import { fitSwadeshPage6Newswire } from "@/engines/SwadeshPage6/fitSwadeshPage6Newswire";
+import { createSwadeshPage5Copy, prepareSwadeshPage5Story, selectSwadeshPage5Headline } from "@/engines/SwadeshPage5/SwadeshPage5Story";
+import { createSwadeshPage3Copy, prepareSwadeshPage3Story, selectSwadeshPage3Headline } from "@/engines/SwadeshPage3/SwadeshPage3Story";
+import { SWADESH_PAGE4_ID, SWADESH_PAGE4_MASTER } from "@/engines/SwadeshPage4/SwadeshPage4Geometry";
+import { createSwadeshPage4Copy, prepareSwadeshPage4Story, selectSwadeshPage4Headline } from "@/engines/SwadeshPage4/SwadeshPage4Story";
+import { applyPage4Horoscope as applyPage4DailyHoroscope, type Page4HoroscopePayload } from "@/engines/SwadeshPage4/SwadeshPage4Rail";
 import {
   selectOptimisticNewswireWordTier,
   determineInternalTextColumnCount as computePhysicalTextColumns,
@@ -183,6 +228,7 @@ import type {
   StoryFrame,
   StoryFrameId,
   StoryDirtyFlags,
+  StoryImageCropSettings,
   StoryImageSettings,
   StoryTypographySettings,
   TypographyEditingScope,
@@ -223,6 +269,11 @@ import {
 import type { RichTextDocument } from "@/types/RichText";
 import type { PageKind, PageType } from "@/types/page";
 import { clamp, snapPoint, snapSize, snapValue } from "@/utils/grid";
+/* Urdu-only sentence terminator. The shared ensureEndsWithFullStop appends a
+   Devanagari danda to Urdu text, because detectScript resolves a 0>=0 tie as
+   Devanagari. Called solely from the Urdu branch below. */
+import { urduEnsureEndsWithFullStop } from "@/engines/Urdu/UrduText";
+import { URDU_NEW_FRONT_LAYOUTS, URDU_NEW_INSIDE_LAYOUTS } from "@/engines/Urdu/UrduLayouts";
 import { POINTS_PER_INCH } from "@/utils/page";
 import {
   getAuthorRailReservation,
@@ -260,7 +311,7 @@ const PAGE_RECT = {
   height: PAGE_BOUNDS.height,
 };
 const liveResizeController = createLiveResizeController();
-const multiSelectionSessionManager = createCompositionSessionManager({
+let multiSelectionSessionManager = createCompositionSessionManager({
   idPrefix: "multi-selection",
 });
 
@@ -281,6 +332,13 @@ const headerDocumentHistory: HeaderDocumentHistory = {
   transactions: [],
   cursor: -1,
   maxEntries: 100,
+};
+
+/** Draft restore starts a new editing session; undo must never reach the replaced document. */
+export const resetEditorDraftRuntime = () => {
+  headerDocumentHistory.transactions = [];
+  headerDocumentHistory.cursor = -1;
+  multiSelectionSessionManager = createCompositionSessionManager({ idPrefix: "multi-selection" });
 };
 
 const pushHeaderDocumentTransaction = (
@@ -496,6 +554,48 @@ const AKHAND_VICHAR_MANTHAN_6A_SLOT_STYLES: Record<number, { fill: string; borde
   4: { fill: "#ffffff", border: "#231f20", headline: "#111111" }, // नमो घाट + बात मुद्दे की, merged -- plain ink border
   6: { fill: "#f7dde1", border: "#d9b7c2", headline: "#111111" }, // आध्यात्मिक ज्ञान -- rose ground, no header bar
 };
+/**
+ * Vichar Manthan in English.
+ *
+ * The page was traced off a Hindi print PDF and every box was tuned against
+ * Devanagari copy, which sets far shorter for the same story. Run in English,
+ * boxes 2 and 5 still print correctly (they are the only two that state their
+ * own headline size), while the rest go wrong in three separate ways. These
+ * constants name the boxes each correction applies to; every one of them is
+ * gated on `language === "english"` at the point of use, so a Hindi page
+ * reaches none of this code.
+ *
+ *  • The four one-column boxes (1/3/4/6) title themselves with the wire
+ *    record's THIRD subheading instead of its headline. `/delivery/news`
+ *    ships three per story, shortest last ("Quitting smoking is the only
+ *    viable option" against a headline of "Is it safe to smoke one cigarette
+ *    a day? Understanding the impact on heart health"). A headline that long
+ *    hits composeArticleBox's SINGLE_COLUMN_HEADLINE_MAX_WORDS truncation and
+ *    prints as "Is it safe to smoke one cigarette a" -- a title cut mid-phrase.
+ *    Hindi headlines fit those boxes whole, so they never reach the truncation.
+ *  • The same four boxes carry a photo directly under the title, and the
+ *    editorial page reclaims the headline's trailing leading, so the title
+ *    sat on the picture's top edge. They take explicit clearance instead.
+ *  • Box 7 is the राशिफल grid in Hindi, so in Hindi no headline prints there
+ *    at all. In English an ordinary wire story lands in a 5-column box deep
+ *    enough to score "hero" in the headline hierarchy (48-72pt) and printed a
+ *    two-row headline taller than the copy under it. It is held to one row and
+ *    set in a ruled box, the way a real editorial page banners its foot.
+ */
+const AKHAND_VICHAR_MANTHAN_6A_NARROW_SLOTS = [1, 3, 4, 6];
+const AKHAND_VICHAR_MANTHAN_6A_FOOT_SLOT = 7;
+// Enough to clear a photo set immediately under the title. The narrow boxes
+// reclaim their headline's trailing leading (headlineTrailingLeadingTrim), so
+// without this the title's descenders sit on the picture's top edge.
+const AKHAND_VICHAR_MANTHAN_6A_NARROW_TITLE_CLEARANCE = 7;
+// The foot band's ruled headline box: the page's own cream ground and maroon
+// rule, the same pair सुनी सुनाई (story 3) already prints with above it.
+const AKHAND_VICHAR_MANTHAN_6A_FOOT_HEADLINE_BOX = {
+  background: "#f6ecd9",
+  border: "#8a1f2b",
+  borderWidth: 1.2,
+};
+
 const AKHAND_EDITORIAL_IMAGE_PLACEHOLDER_URL =
   "data:image/svg+xml,%3Csvg%20xmlns%3D%22http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg%22%20width%3D%22800%22%20height%3D%22520%22%20viewBox%3D%220%200%20800%20520%22%3E%3Crect%20width%3D%22800%22%20height%3D%22520%22%20fill%3D%22%23dfddd6%22%2F%3E%3Crect%20x%3D%2220%22%20y%3D%2220%22%20width%3D%22760%22%20height%3D%22480%22%20fill%3D%22none%22%20stroke%3D%22%23b9b5aa%22%20stroke-width%3D%226%22%2F%3E%3Ctext%20x%3D%22400%22%20y%3D%22278%22%20text-anchor%3D%22middle%22%20font-family%3D%22Arial%2C%20sans-serif%22%20font-size%3D%2256%22%20letter-spacing%3D%228%22%20fill%3D%22%236b665c%22%3EIMAGE%3C%2Ftext%3E%3C%2Fsvg%3E";
 
@@ -557,7 +657,77 @@ const createFillOnlyArticleContainerStyle = (fill: string) => ({
   containerOpacity: 1,
 });
 
-const getPageKindContentBounds = (pageKind: PageKind | undefined, templateId?: TemplateId) => {
+const getPageKindContentBounds = (
+  pageKind: PageKind | undefined,
+  templateId?: TemplateId,
+  insideHeaderHeightOverridePt?: number,
+) => {
+  if (templateId === CLIFF_DUAL_SECTION_ID) return getCliffDualSectionBounds(insideHeaderHeightOverridePt);
+  if (templateId === SWADESH_PLAIN_NINE_ID) return { ...SWADESH_PLAIN_NINE_BOUNDS };
+  if (templateId === SWADESH_PAGE4_ID) return {
+    x: SWADESH_PAGE4_MASTER.contentX * 72, y: SWADESH_PAGE4_MASTER.contentY * 72,
+    width: SWADESH_PAGE4_MASTER.contentWidth * 72, height: SWADESH_PAGE4_MASTER.contentHeight * 72,
+  };
+  if (templateId === SWADESH_PAGE1_ID) return {
+    x: SWADESH_PAGE1_MASTER.contentX * 72, y: SWADESH_PAGE1_MASTER.contentY * 72,
+    width: SWADESH_PAGE1_MASTER.contentWidth * 72, height: SWADESH_PAGE1_MASTER.contentHeight * 72,
+  };
+  if (templateId === SHABD_PAGE2_ID) return {
+    x: SHABD_PAGE2_MASTER.contentX * 72, y: SHABD_PAGE2_MASTER.contentY * 72,
+    width: SHABD_PAGE2_MASTER.contentWidth * 72, height: SHABD_PAGE2_MASTER.contentHeight * 72,
+  };
+  if (templateId === SHABD_PAGE3_ID) return {
+    x: SHABD_PAGE3_MASTER.contentX * 72, y: SHABD_PAGE3_MASTER.contentY * 72,
+    width: SHABD_PAGE3_MASTER.contentWidth * 72, height: SHABD_PAGE3_MASTER.contentHeight * 72,
+  };
+  if (templateId === SHABD_PAGE4_ID) return {
+    x: SHABD_PAGE4_MASTER.contentX * 72, y: SHABD_PAGE4_MASTER.contentY * 72,
+    width: SHABD_PAGE4_MASTER.contentWidth * 72, height: SHABD_PAGE4_MASTER.contentHeight * 72,
+  };
+  if (templateId === SHABD_PAGE5_ID) return {
+    x: SHABD_PAGE5_MASTER.contentX * 72, y: SHABD_PAGE5_MASTER.contentY * 72,
+    width: SHABD_PAGE5_MASTER.contentWidth * 72, height: SHABD_PAGE5_MASTER.contentHeight * 72,
+  };
+  if (templateId === SHABD_PAGE6_ID) return {
+    x: SHABD_PAGE6_MASTER.contentX * 72, y: SHABD_PAGE6_MASTER.contentY * 72,
+    width: SHABD_PAGE6_MASTER.contentWidth * 72, height: SHABD_PAGE6_MASTER.contentHeight * 72,
+  };
+  if (templateId === SHABD_PAGE7_ID) return {
+    x: SHABD_PAGE7_MASTER.contentX * 72, y: SHABD_PAGE7_MASTER.contentY * 72,
+    width: SHABD_PAGE7_MASTER.contentWidth * 72, height: SHABD_PAGE7_MASTER.contentHeight * 72,
+  };
+  if (templateId === SHABD_PAGE8_ID) return {
+    x: SHABD_PAGE8_MASTER.contentX * 72, y: SHABD_PAGE8_MASTER.contentY * 72,
+    width: SHABD_PAGE8_MASTER.contentWidth * 72, height: SHABD_PAGE8_MASTER.contentHeight * 72,
+  };
+  if (templateId === SHABD_PAGE1_ID) return {
+    x: SHABD_PAGE1_MASTER.contentX * 72, y: SHABD_PAGE1_MASTER.contentY * 72,
+    width: SHABD_PAGE1_MASTER.contentWidth * 72, height: SHABD_PAGE1_MASTER.contentHeight * 72,
+  };
+  if (templateId === SWADESH_PAGE8_ID) return {
+    x: SWADESH_PAGE8_MASTER.contentX * 72, y: SWADESH_PAGE8_MASTER.contentY * 72,
+    width: SWADESH_PAGE8_MASTER.contentWidth * 72, height: SWADESH_PAGE8_MASTER.contentHeight * 72,
+  };
+  if (templateId === SWADESH_PAGE7_ID) return {
+    x: SWADESH_PAGE7_MASTER.contentX * 72, y: SWADESH_PAGE7_MASTER.contentY * 72,
+    width: SWADESH_PAGE7_MASTER.contentWidth * 72, height: SWADESH_PAGE7_MASTER.contentHeight * 72,
+  };
+  if (templateId === SWADESH_PAGE6_ID) return {
+    x: SWADESH_PAGE6_MASTER.contentX * 72, y: SWADESH_PAGE6_MASTER.contentY * 72,
+    width: SWADESH_PAGE6_MASTER.contentWidth * 72, height: SWADESH_PAGE6_MASTER.contentHeight * 72,
+  };
+  if (templateId === SWADESH_PAGE5_ID) return {
+    x: SWADESH_PAGE5_MASTER.contentX * 72, y: SWADESH_PAGE5_MASTER.contentY * 72,
+    width: SWADESH_PAGE5_MASTER.contentWidth * 72, height: SWADESH_PAGE5_MASTER.contentHeight * 72,
+  };
+  if (templateId === SWADESH_PAGE3_ID) return {
+    x: SWADESH_PAGE3_MASTER.contentX * 72, y: SWADESH_PAGE3_MASTER.contentY * 72,
+    width: SWADESH_PAGE3_MASTER.contentWidth * 72, height: SWADESH_PAGE3_MASTER.contentHeight * 72,
+  };
+  if (templateId === BHOPAL_PAGE2_ID) return {
+    x: BHOPAL_PAGE2_MASTER.contentX * 72, y: BHOPAL_PAGE2_MASTER.contentY * 72,
+    width: BHOPAL_PAGE2_MASTER.contentWidth * 72, height: BHOPAL_PAGE2_MASTER.contentHeight * 72,
+  };
   if (pageKind === "editorial" && templateId === AKHAND_EDITORIAL_5A_TEMPLATE_ID) {
     return AKHAND_EDITORIAL_5A_BOUNDS;
   }
@@ -588,11 +758,13 @@ const getPageKindContentBounds = (pageKind: PageKind | undefined, templateId?: T
   // more than the generic folio strip. Every other template never passes
   // this templateId, so this branch is skipped for everyone else.
   const insideHeaderHeight =
-    isYouthUpdateHeaderOnlyInsideTemplateId(templateId)
-      ? YOUTH_UPDATE_INSIDE_HEADER_ONLY_RESERVED_HEIGHT_PT
-      : isYouthUpdateInsideTemplateId(templateId)
-        ? YOUTH_UPDATE_INSIDE_RESERVED_HEIGHT_PT
-        : INSIDE_HEADER_HEIGHT_PT + PAGE_HEADER_CLEARANCE_PT;
+    typeof insideHeaderHeightOverridePt === "number" && insideHeaderHeightOverridePt > 0
+      ? insideHeaderHeightOverridePt + PAGE_HEADER_CLEARANCE_PT
+      : isYouthUpdateHeaderOnlyInsideTemplateId(templateId)
+        ? YOUTH_UPDATE_INSIDE_HEADER_ONLY_RESERVED_HEIGHT_PT
+        : isYouthUpdateInsideTemplateId(templateId)
+          ? YOUTH_UPDATE_INSIDE_RESERVED_HEIGHT_PT
+          : INSIDE_HEADER_HEIGHT_PT + PAGE_HEADER_CLEARANCE_PT;
   const y =
     pageKind === "front"
       ? Math.max(CONTENT_BOUNDS.y, frontHeaderHeight)
@@ -728,6 +900,13 @@ const initialCompositionSettings: ArticleCompositionSettings = {
   enablePullQuote: false,
   opticalTypography: true,
 };
+
+/** The Sandbox uses the existing inside-page typography, without template geometry. */
+export const getSandboxCompositionSettings = (): ArticleCompositionSettings => ({
+  ...initialCompositionSettings,
+  insidePageStyle: { ...INSIDE_PAGE_ARTICLE_STYLE, imageHeightBudget: 0,
+    narrowBoxTitle: { ...INSIDE_PAGE_ARTICLE_STYLE.narrowBoxTitle!, useSubheadline: false } },
+});
 
 const markStoryDirty = (
   story: StoryFrame,
@@ -1294,6 +1473,11 @@ const createArticleDataFromNewswireStory = (
   // forced here rather than sourced from the wire item like every other
   // kicker. Undefined for every other caller/story.
   kickerOverrideText?: string,
+  // A one-column box on Vichar Manthan's English page titles itself with the
+  // wire record's third (shortest) subheading rather than its headline -- see
+  // AKHAND_VICHAR_MANTHAN_6A_NARROW_SLOTS. Undefined for every other caller,
+  // and never set on a Hindi page.
+  preferThirdSubheadingAsHeadline?: boolean,
 ): ArticleData => {
   const baseCapacity = capacity ?? estimateStoryWordCapacity(story);
   const targetTier = selectOptimisticNewswireWordTier(baseCapacity);
@@ -1303,10 +1487,21 @@ const createArticleDataFromNewswireStory = (
     throw new Error(`Not enough ${language === "english" ? "English" : "Hindi"} articles are available to generate this page.`);
   }
 
+  /* Urdu records carry their own marker from /api/urdu-newswire. Reading it
+     off the item keeps this function's 16-parameter signature and all three
+     of its call sites untouched; for any Hindi/English item it is undefined
+     and every branch below behaves exactly as it always has. */
+  const isUrduRecord = (item as { urduSource?: boolean }).urduSource === true;
   const apiSecondaryHeadlineText = cleanSubheadlineText(localized.kicker || item.kicker || "");
   const secondaryHeadlineText = cleanSubheadlineText(localized.subheadline);
+  // The same third subheading as `thirdSubheading` below, but kept as a title:
+  // no terminator, because this prints as the box's headline rather than as
+  // the sentence-cased deck that field is.
+  const thirdSubheadingTitle = cleanSubheadlineText(localized.subheadings[2] ?? "");
   const headlineText =
-    preferSecondaryHeadlineAsHeadline && apiSecondaryHeadlineText
+    preferThirdSubheadingAsHeadline && thirdSubheadingTitle
+      ? thirdSubheadingTitle
+      : preferSecondaryHeadlineAsHeadline && apiSecondaryHeadlineText
       ? apiSecondaryHeadlineText
       : localized.headline || "Untitled";
   const cleanedSubheadline = ensureEndsWithFullStop(
@@ -1341,12 +1536,8 @@ const createArticleDataFromNewswireStory = (
   }
 
   let sanitizedBodyText = normalizeArticleBodyText(rawBodyText, headlineText, cleanedSubheadline);
-  // Narrow (1-2 column) boxes stay exactly as they already render -- there's
-  // no room for a paragraph break to read as anything but a ragged, mostly
-  // -empty line in so narrow a measure.
-  if (language === "english" && story.columnSpan >= 3) {
-    sanitizedBodyText = paragraphizeEnglishBody(sanitizedBodyText);
-  }
+  // English body copy now stays as supplied by the wire. The composer still
+  // supports real/manual paragraph breaks; we just no longer auto-insert them.
   const suppliedPlace = (localized.place || item.place || "").trim();
   const datelinePlace = extractNewswireDatelinePlace(
     localized.kicker,
@@ -1538,7 +1729,18 @@ const createArticleDataFromNewswireStory = (
     // exemption is a 1-column box's own narrow title (see thirdSubheading
     // above): that text isn't a decorative subheadline, it's the only title
     // that actually fits the box, so it keeps printing exactly as before.
-    subheadline: !suppressSubheadline && keepSubheadlineAsNarrowTitle && thirdSubheading
+    // An Urdu record keeps its real subheadline: that "disabled outright"
+    // rule is a Hindi/English publisher request, and the Urdu page prints the
+    // subheadline in a coloured strip of its own. Gated on the record's own
+    // marker, so for every Hindi/English item this expression is the one that
+    // has always run. It also takes the pre-danda `secondaryHeadlineText`
+    // rather than `cleanedSubheadline`, because ensureEndsWithFullStop scores
+    // Urdu as Devanagari and would append a danda.
+    subheadline: isUrduRecord
+      ? urduEnsureEndsWithFullStop(secondaryHeadlineText)
+      : story.compositionSettings.sandbox && !story.compositionSettings.suppressSubheadline
+      ? cleanedSubheadline
+      : !suppressSubheadline && keepSubheadlineAsNarrowTitle && thirdSubheading
       ? thirdSubheading
       : "",
     subheadlineBanner: !suppressSubheadline && keepSubheadlineAsNarrowTitle && thirdSubheading
@@ -1563,10 +1765,6 @@ const createArticleDataFromNewswireStory = (
     badgeKickerEnabled: item.badgeKickerEnabled ?? story.articleData.badgeKickerEnabled,
     // Compact box: blank out author and location so byline row is not rendered.
     author: suppressByline ? "" : resolvedBylineName,
-    nmsReporterNameAboveByline:
-      !suppressByline && typeof item.nmsReporterNameAboveByline === "string"
-        ? item.nmsReporterNameAboveByline.replace(/\s+/gu, " ").trim() || undefined
-        : undefined,
     // Author-block fields, carried whether or not the byline prints: on an
     // editorial page the byline is suppressed and the portrait rail identifies
     // the writer instead, so the name has to survive that suppression.
@@ -1624,6 +1822,14 @@ const createArticleDataFromNewswireStory = (
     }),
   };
 };
+
+/** Sandbox live previews use the same news preparation and tier fitting as production import. */
+export function fitSandboxNewswireArticle(baseStory:StoryFrame,item:NewswireStory,language:ArticleLanguage,capacity:number,slot:RuntimeSlot):ArticleData {
+  const subheadingStyle={backgroundColor:"#111111",textColor:"#ffffff",borderColor:"#111111",backgroundOpacity:1};
+  const initial=createArticleDataFromNewswireStory(baseStory,item,language,item.bylineName??"",subheadingStyle,capacity);
+  return chooseLayoutFittedNewswireArticleData({baseStory,item,language,bylineName:item.bylineName??"",subheadingStyle,initialCapacity:capacity,finalSubheadlineBanner:initial.subheadlineBanner,finalContainerStyles:initial.containerStyles,
+    typographyTransform:data=>applySandboxSlot({...baseStory,articleData:data},slot,baseStory.imageEnabled).articleData});
+}
 
 const NEWSWIRE_BODY_TIERS = [250, 500, 1000] as const;
 // LOCKED RULE (see selectOptimisticNewswireWordTier above): no empty white space should
@@ -1767,6 +1973,7 @@ const chooseLayoutFittedNewswireArticleData = ({
   typographyTransform?: (articleData: ArticleData) => ArticleData;
 }) => {
   const optimisticTier = selectOptimisticNewswireWordTier(initialCapacity);
+  const sandboxFit = Boolean(baseStory.compositionSettings.sandbox);
   const requestedTiers = Array.from(
     new Set([
       ...NEWSWIRE_BODY_TIERS.filter((tier) => tier >= optimisticTier),
@@ -1780,9 +1987,13 @@ const chooseLayoutFittedNewswireArticleData = ({
     fillPercent: number;
     hiddenLines: number;
     whitespacePercent: number;
+    overflow: boolean;
   } | null = null;
-  const transformTypography = (articleData: ArticleData) =>
-    typographyTransform ? typographyTransform(articleData) : articleData;
+  const sandboxSlot = options?.sandboxRuntime?.slots.find(slot => slot.id === baseStory.compositionSettings.sandbox?.slotId);
+  const transformTypography = (articleData: ArticleData) => {
+    const data = typographyTransform ? typographyTransform(articleData) : articleData;
+    return sandboxSlot ? applySandboxSlot({ ...baseStory, articleData: data }, sandboxSlot, baseStory.imageEnabled).articleData : data;
+  };
   // The Akhand5A caption suppression lives here, not just the earlier
   // `createArticleDataFromNewswireStory` call that builds initialArticleData
   // above -- this function's own result replaces that draft entirely
@@ -1829,6 +2040,14 @@ const chooseLayoutFittedNewswireArticleData = ({
   // IndianCity5A's left rail is a single "सार-समाचार" (news-in-brief) section,
   // not 4 separately-labelled boxes -- the label is a hardcoded kicker on the
   // rail's first (topmost) box only, printing once above the whole stack.
+  // Vichar Manthan's one-column boxes, in English only. Derived here as well
+  // as at the draft's own call site below, because this function's result
+  // REPLACES that draft entirely -- a flag set on only one of the two never
+  // reaches the printed page (the same trap disableCaption documents above).
+  const preferThirdSubheadingAsHeadline =
+    options?.templateId === AKHAND_VICHAR_MANTHAN_6A_TEMPLATE_ID &&
+    language === "english" &&
+    AKHAND_VICHAR_MANTHAN_6A_NARROW_SLOTS.includes(baseStory.templateStoryNumber ?? 0);
   const kickerOverrideText =
     options?.templateId === "IndianCity5A" && baseStory.templateStoryNumber === 1
       ? "सार-समाचार"
@@ -1855,6 +2074,7 @@ const chooseLayoutFittedNewswireArticleData = ({
             stripBodyDateline,
             preferSecondaryHeadlineAsHeadline,
             kickerOverrideText,
+            preferThirdSubheadingAsHeadline,
           ),
           headlineColor: finalHeadlineColor,
           subheadlineBanner: finalSubheadlineBanner,
@@ -1876,7 +2096,23 @@ const chooseLayoutFittedNewswireArticleData = ({
     const hiddenLines = Math.max(0, candidateLayout.metrics.hiddenLines);
     const fillPercent = candidateLayout.metrics.bodyFillPercent;
     const whitespacePercent = candidateLayout.metrics.bodyWhitespacePercent;
-    const candidate = { articleData: candidateData, emptyLines, fillPercent, hiddenLines, whitespacePercent };
+    const overflow = candidateLayout.body.overflow || hiddenLines > 0;
+    const candidate = { articleData: candidateData, emptyLines, fillPercent, hiddenLines, whitespacePercent, overflow };
+
+    if (sandboxFit) {
+      if (!overflow && emptyLines <= MAX_ACCEPTABLE_EMPTY_BODY_LINES && whitespacePercent <= MAX_ACCEPTABLE_BODY_WHITESPACE_PERCENT) {
+        return candidateData;
+      }
+      if (!bestCandidate ||
+          (bestCandidate.overflow && !overflow) ||
+          (bestCandidate.overflow === overflow && (overflow
+            ? hiddenLines < bestCandidate.hiddenLines
+            : whitespacePercent < bestCandidate.whitespacePercent ||
+              (whitespacePercent === bestCandidate.whitespacePercent && fillPercent > bestCandidate.fillPercent)))) {
+        bestCandidate = candidate;
+      }
+      continue;
+    }
 
     if (emptyLines <= MAX_ACCEPTABLE_EMPTY_BODY_LINES && whitespacePercent <= MAX_ACCEPTABLE_BODY_WHITESPACE_PERCENT) {
       return candidateData;
@@ -1915,6 +2151,7 @@ const chooseLayoutFittedNewswireArticleData = ({
         stripBodyDateline,
         preferSecondaryHeadlineAsHeadline,
         kickerOverrideText,
+        preferThirdSubheadingAsHeadline,
       ),
       language,
       options,
@@ -1924,7 +2161,10 @@ const chooseLayoutFittedNewswireArticleData = ({
 };
 
 type NewswireImportOptions = {
+  sandboxRuntime?: RuntimeLayout;
+  sectionCategories?: readonly [string, string];
   templateId?: TemplateId;
+  insideHeaderHeightOverridePt?: number;
   /**
    * Which kind of page the wizard is generating. "front" reserves the masthead
    * band and marks the page as the front page so the canvas draws the masthead
@@ -1932,6 +2172,11 @@ type NewswireImportOptions = {
    */
   pageKind?: PageKind;
   languageMode?: PageLanguageMode;
+  /** cliffdemo1 Urdu edition. NOT a PageLanguageMode member — see
+   *  cliffDemo1UrduPublisher for why that union must not be widened. */
+  urduMode?: boolean;
+  /** The Urdu layout picked for this page, when the wizard offered one. */
+  urduLayoutId?: string;
   bylineName?: string;
   /**
    * Set only by the unattended "generate all pages" batch flow
@@ -1968,6 +2213,14 @@ type NewswireImportOptions = {
   headlineAlignment?: ArticleData["typography"]["headlineAlignment"];
   bodyAlignment?: ArticleData["typography"]["bodyAlignment"];
   professionalJustification?: boolean;
+  categoryPageNumbers?: Record<string, number>;
+  /**
+   * Article id -> the page that article was actually planned onto, for the
+   * skybox's top-row teasers. Wins over categoryPageNumbers: that map only
+   * says which page a *category* lives on, which is not a promise about the
+   * specific story in the box (see skyboxTeaserPlan.ts).
+   */
+  skyboxTeaserPageByArticleId?: Record<string, number>;
   customLayout?: { slots: any[] };
   /**
    * Set only by the dedicated Advertisement Page tab. Its boxes are cut from
@@ -2007,8 +2260,41 @@ const isFrontPageLeadCategoryArticle = (article: NewswireStory): boolean => {
 const isFrontPageTopStorySlot = (slot: any, topY: number, options?: NewswireImportOptions): boolean =>
   options?.pageKind === "front" && Math.abs(Number(slot.y ?? 0) - topY) <= 12;
 
-const getActiveContentBounds = (document: NewspaperDocument, pageId: NewspaperPageId) =>
-  resolveHeaderReservedContentBounds(document, pageId) ?? CONTENT_BOUNDS;
+const resolveCategoryPageNumber = (
+  categoryPageNumbers: Record<string, number> | undefined,
+  category: string,
+): number | undefined => {
+  if (!categoryPageNumbers || !category.trim()) {
+    return undefined;
+  }
+
+  const direct = categoryPageNumbers[category];
+  if (Number.isFinite(direct)) {
+    return direct;
+  }
+
+  const normalized = category.trim().toLowerCase();
+  const matched = Object.entries(categoryPageNumbers).find(([key]) => key.trim().toLowerCase() === normalized);
+  return Number.isFinite(matched?.[1]) ? matched?.[1] : undefined;
+};
+
+const getActiveContentBounds = (document: NewspaperDocument, pageId: NewspaperPageId) => {
+  const page = document.pages.find(p => p.id === pageId);
+  if (page && [CLIFF_DUAL_SECTION_MASTER.id, SWADESH_PLAIN_NINE_MASTER.id, SHABD_PAGE1_MASTER.id, SHABD_PAGE8_MASTER.id, SHABD_PAGE7_MASTER.id, SHABD_PAGE6_MASTER.id, SHABD_PAGE5_MASTER.id, SHABD_PAGE4_MASTER.id, SHABD_PAGE3_MASTER.id, SHABD_PAGE2_MASTER.id, BHOPAL_PAGE2_MASTER.id, SWADESH_PAGE3_MASTER.id, SWADESH_PAGE4_MASTER.id, SWADESH_PAGE5_MASTER.id, SWADESH_PAGE6_MASTER.id, SWADESH_PAGE7_MASTER.id, SWADESH_PAGE8_MASTER.id, SWADESH_PAGE1_MASTER.id].includes(page.masterPage.id)) {
+    const m = page.masterPage;
+    return { x: m.contentX * 72, y: m.contentY * 72, width: m.contentWidth * 72, height: m.contentHeight * 72 };
+  }
+  return resolveHeaderReservedContentBounds(document, pageId) ?? CONTENT_BOUNDS;
+};
+
+// A few measured source frames extend fractionally into the native margin.
+// Preserve that existing extent when editing instead of shifting the frame.
+const preserveNativeStoryBounds = (bounds: typeof CONTENT_BOUNDS, story: StoryFrame): typeof CONTENT_BOUNDS => {
+  if (!isReferenceTemplate(story.compositionSettings.editorialTemplateId)) return bounds;
+  const x = Math.min(bounds.x, story.x), y = Math.min(bounds.y, story.y);
+  return { x, y, width: Math.max(bounds.x + bounds.width, story.x + story.width) - x,
+    height: Math.max(bounds.y + bounds.height, story.y + story.height) - y };
+};
 
 const normalizeAssetIdPart = (value: string) =>
   value
@@ -2092,6 +2378,8 @@ export const createStoryFrame = ({
   wrapTextOffset = getDefaultImageSettingsForPriority(priority).wrapTextOffset,
   sourceWidth,
   sourceHeight,
+  headlineFontFamily,
+  fontSizeOverrides,
   headlineFontSize = getDefaultStoryTypographySettings(priority).headlineFontSize,
   subheadlineFontSize = getDefaultStoryTypographySettings(priority).subheadlineFontSize,
   bodyFontSize = getDefaultStoryTypographySettings(priority).bodyFontSize,
@@ -2163,6 +2451,8 @@ export const createStoryFrame = ({
   wrapTextOffset,
   sourceWidth,
   sourceHeight,
+  headlineFontFamily,
+  fontSizeOverrides,
   headlineFontSize,
   subheadlineFontSize,
   bodyFontSize,
@@ -2207,7 +2497,7 @@ const createStoryFrameFromDocumentPlacement = (
   document: NewspaperDocument,
 ): StoryFrame => {
   const photoAsset = story.photo ? document.assets[story.photo] : null;
-  return createStoryFrame({
+  const restoredFrame = createStoryFrame({
     id: story.id,
     name: story.name,
     category: story.category,
@@ -2230,6 +2520,99 @@ const createStoryFrameFromDocumentPlacement = (
     sourceHeight: photoAsset?.height ?? story.imageSettings?.sourceHeight,
     ...story.typography,
   });
+  if (story.sandboxLayout) return { ...restoredFrame, contentLanguage: story.sandboxLayout.language, compositionSettings: structuredClone(story.sandboxLayout.settings) };
+  if (story.cliffDualSection) {
+    return { ...restoredFrame, templateStoryNumber: story.cliffDualSection.slotNumber,
+      contentLanguage: story.cliffDualSection.language, compositionSettings: structuredClone(story.cliffDualSection.settings),
+      articleData: { ...restoredFrame.articleData, headlineColor: story.cliffDualSection.headlineColor } };
+  }
+  if (story.swadeshPlainNine) {
+    return { ...restoredFrame, templateStoryNumber: story.swadeshPlainNine.slotNumber,
+      contentLanguage: story.swadeshPlainNine.language,
+      compositionSettings: structuredClone(story.swadeshPlainNine.settings),
+      articleData: { ...restoredFrame.articleData, ...story.swadeshPlainNine.colors } };
+  }
+  if (story.swadeshPage4) {
+    const prepared = prepareSwadeshPage4Story({ ...restoredFrame, templateStoryNumber: story.swadeshPage4.slotNumber }, Boolean(story.photo));
+    return { ...restoredFrame, templateStoryNumber: story.swadeshPage4.slotNumber, contentLanguage: story.swadeshPage4.language, compositionSettings: prepared.compositionSettings };
+  }
+  if (story.swadeshPage1) {
+    const prepared = prepareSwadeshPage1Story({ ...restoredFrame, templateStoryNumber: story.swadeshPage1.slotNumber }, Boolean(story.photo));
+    return { ...restoredFrame, templateStoryNumber: story.swadeshPage1.slotNumber,
+      contentLanguage: story.swadeshPage1.language, compositionSettings: prepared.compositionSettings };
+  }
+  if (story.shabdPage2) {
+    const prepared = prepareShabdPage2Story({ ...restoredFrame, templateStoryNumber: story.shabdPage2.slotNumber }, Boolean(story.photo) && story.imageSettings.imageEnabled);
+    return { ...restoredFrame, templateStoryNumber: story.shabdPage2.slotNumber,
+      contentLanguage: story.shabdPage2.language, compositionSettings: prepared.compositionSettings };
+  }
+  if (story.shabdPage3) {
+    const prepared = prepareShabdPage3Story({ ...restoredFrame, templateStoryNumber: story.shabdPage3.slotNumber }, Boolean(story.photo) && story.imageSettings.imageEnabled);
+    return { ...restoredFrame, templateStoryNumber: story.shabdPage3.slotNumber,
+      contentLanguage: story.shabdPage3.language, compositionSettings: prepared.compositionSettings };
+  }
+  if (story.shabdPage4) {
+    const prepared = prepareShabdPage4Story({ ...restoredFrame, templateStoryNumber: story.shabdPage4.slotNumber }, Boolean(story.photo) && story.imageSettings.imageEnabled);
+    return { ...restoredFrame, templateStoryNumber: story.shabdPage4.slotNumber,
+      contentLanguage: story.shabdPage4.language, compositionSettings: prepared.compositionSettings };
+  }
+  if (story.shabdPage5) {
+    const prepared = prepareShabdPage5Story({ ...restoredFrame, templateStoryNumber: story.shabdPage5.slotNumber }, Boolean(story.photo) && story.imageSettings.imageEnabled);
+    return { ...restoredFrame, templateStoryNumber: story.shabdPage5.slotNumber,
+      articleData: { ...restoredFrame.articleData, summaryBullets: story.shabdPage5.summaryBullets }, contentLanguage: story.shabdPage5.language, compositionSettings: prepared.compositionSettings };
+  }
+  if (story.shabdPage6) {
+    const prepared = prepareShabdPage6Story({ ...restoredFrame, templateStoryNumber: story.shabdPage6.slotNumber }, Boolean(story.photo) && story.imageSettings.imageEnabled);
+    return { ...restoredFrame, templateStoryNumber: story.shabdPage6.slotNumber,
+      articleData: { ...restoredFrame.articleData, summaryBullets: story.shabdPage6.summaryBullets }, contentLanguage: story.shabdPage6.language, compositionSettings: prepared.compositionSettings };
+  }
+  if (story.shabdPage7) {
+    const prepared = prepareShabdPage7Story({ ...restoredFrame, templateStoryNumber: story.shabdPage7.slotNumber }, Boolean(story.photo) && story.imageSettings.imageEnabled);
+    return { ...restoredFrame, templateStoryNumber: story.shabdPage7.slotNumber,
+      articleData: { ...restoredFrame.articleData, summaryBullets: story.shabdPage7.summaryBullets }, contentLanguage: story.shabdPage7.language, compositionSettings: prepared.compositionSettings };
+  }
+  if (story.shabdPage8) {
+    const prepared = prepareShabdPage8Story({ ...restoredFrame, templateStoryNumber: story.shabdPage8.slotNumber }, Boolean(story.photo) && story.imageSettings.imageEnabled);
+    return { ...restoredFrame, templateStoryNumber: story.shabdPage8.slotNumber,
+      articleData: { ...restoredFrame.articleData, summaryBullets: story.shabdPage8.summaryBullets }, contentLanguage: story.shabdPage8.language, compositionSettings: prepared.compositionSettings };
+  }
+  if (story.shabdPage1) {
+    const prepared = prepareShabdPage1Story({ ...restoredFrame, templateStoryNumber: story.shabdPage1.slotNumber }, Boolean(story.photo) && story.imageSettings.imageEnabled);
+    return { ...restoredFrame, templateStoryNumber: story.shabdPage1.slotNumber,
+      articleData: { ...restoredFrame.articleData, summaryBullets: story.shabdPage1.summaryBullets }, contentLanguage: story.shabdPage1.language, compositionSettings: prepared.compositionSettings };
+  }
+  if (story.swadeshPage8) {
+    const prepared = prepareSwadeshPage8Story({ ...restoredFrame, templateStoryNumber: story.swadeshPage8.slotNumber }, Boolean(story.photo));
+    return { ...restoredFrame, templateStoryNumber: story.swadeshPage8.slotNumber,
+      contentLanguage: story.swadeshPage8.language, compositionSettings: prepared.compositionSettings };
+  }
+  if (story.swadeshPage7) {
+    const prepared = prepareSwadeshPage7Story({ ...restoredFrame, templateStoryNumber: story.swadeshPage7.slotNumber }, Boolean(story.photo));
+    return { ...restoredFrame, templateStoryNumber: story.swadeshPage7.slotNumber,
+      contentLanguage: story.swadeshPage7.language, compositionSettings: prepared.compositionSettings };
+  }
+  if (story.swadeshPage6) {
+    const prepared = prepareSwadeshPage6Story({ ...restoredFrame, templateStoryNumber: story.swadeshPage6.slotNumber }, Boolean(story.photo));
+    return { ...restoredFrame, templateStoryNumber: story.swadeshPage6.slotNumber,
+      contentLanguage: story.swadeshPage6.language, compositionSettings: prepared.compositionSettings };
+  }
+  if (story.swadeshPage5) {
+    const prepared = prepareSwadeshPage5Story({ ...restoredFrame, templateStoryNumber: story.swadeshPage5.slotNumber }, Boolean(story.photo));
+    return { ...restoredFrame, templateStoryNumber: story.swadeshPage5.slotNumber,
+      contentLanguage: story.swadeshPage5.language, compositionSettings: prepared.compositionSettings };
+  }
+  if (story.swadeshPage3) {
+    const prepared = prepareSwadeshPage3Story({ ...restoredFrame, templateStoryNumber: story.swadeshPage3.slotNumber }, Boolean(story.photo));
+    return { ...restoredFrame, templateStoryNumber: story.swadeshPage3.slotNumber,
+      contentLanguage: story.swadeshPage3.language, compositionSettings: prepared.compositionSettings };
+  }
+  if (story.bhopalPage2) {
+    const prepared = prepareBhopalPage2Story({ ...restoredFrame, templateStoryNumber: story.bhopalPage2.slotNumber }, Boolean(story.photo));
+    return { ...restoredFrame, templateStoryNumber: story.bhopalPage2.slotNumber,
+      contentLanguage: story.bhopalPage2.language, compositionSettings: prepared.compositionSettings,
+      articleData: { ...restoredFrame.articleData, editorPortraitUrl: story.bhopalPage2.portraitSource } };
+  }
+  return restoredFrame;
 };
 
 const withSyncedDocument = (
@@ -2334,6 +2717,7 @@ type EditorActions = {
     options: NewswireImportOptions,
   ) => void;
   clearPlacementWarning: () => void;
+  applySwadeshPage4Horoscope: (expectedCopy: string, payload: Page4HoroscopePayload) => void;
   selectStory: (storyId: StoryFrameId, additive?: boolean) => void;
   selectStories: (storyIds: StoryFrameId[]) => void;
   selectStoriesInRect: (bounds: ArticleBoxModel, additive?: boolean) => void;
@@ -2398,6 +2782,13 @@ type EditorActions = {
     key: Key,
     value: StoryImageSettings[Key],
   ) => void;
+  /**
+   * Zoom/slide of the picture inside its frame (the frame itself is the
+   * composer's). Story-scoped rather than selection-scoped because it is
+   * committed at the end of a canvas drag, which must not depend on what the
+   * selection happens to be by then.
+   */
+  updateStoryImageCrop: (storyId: StoryFrameId, crop: Pick<StoryImageCropSettings, "x" | "y" | "zoom">) => void;
   updateSelectedStoryTypographySettings: <Key extends keyof StoryTypographySettings>(
     key: Key,
     value: StoryTypographySettings[Key],
@@ -2423,9 +2814,11 @@ type EditorActions = {
   }) => void;
   updatePublicationProfile: (profileId: string, patch: Partial<PublicationProfile>) => void;
   setHeaderBannerImage: (kind: "front" | "inside", url: string, maskColors?: string[]) => void;
+  setInsideHeaderHeight: (height: number) => void;
   setHeaderAccentColor: (color: string) => void;
   setFrontTeaserImageOverride: (url: string) => void;
   setFrontTeaserAutoPick: (headline: string, imageUrl: string) => void;
+  setAbsoluteFrontTeaserSlots: (slots: Array<{ category: string; headline: string; imageUrl: string; pageNumber: number }>) => void;
   setFrontHeaderLayout: (layout: HeaderLayoutKind) => void;
   setInsideHeaderLayout: (layout: InsideHeaderLayoutKind) => void;
   saveActiveHeaderSetAs: (name: string) => void;
@@ -2540,37 +2933,38 @@ const clampStoryPositionToBounds = (
 });
 
 const normalizeStoryGeometry = (
-  articleBox: ArticleBoxModel,
+  articleBox: ArticleBoxModel & { compositionSettings?: StoryFrame["compositionSettings"] },
   contentBounds: typeof CONTENT_BOUNDS = CONTENT_BOUNDS,
 ): ArticleBoxModel => {
-  const snappedPosition = snapPoint({
-    x: articleBox.x,
-    y: articleBox.y,
-  });
+  const minimum = referenceMinimumSize(articleBox);
+  const native = isReferenceTemplate(articleBox.compositionSettings?.editorialTemplateId);
+  const position = { x: articleBox.x, y: articleBox.y };
+  const snappedPosition = native ? position : snapPoint(position);
   const boundedPosition = {
     x: clamp(
       snappedPosition.x,
       contentBounds.x,
-      contentBounds.x + contentBounds.width - MIN_STORY_SIZE.width,
+      contentBounds.x + contentBounds.width - minimum.width,
     ),
     y: clamp(
       snappedPosition.y,
       contentBounds.y,
-      contentBounds.y + contentBounds.height - MIN_STORY_SIZE.height,
+      contentBounds.y + contentBounds.height - minimum.height,
     ),
   };
   const maxSizeFromPosition = {
     width: contentBounds.x + contentBounds.width - boundedPosition.x,
     height: contentBounds.y + contentBounds.height - boundedPosition.y,
   };
-  const snappedSize = snapSize({
-    width: Math.max(articleBox.width, MIN_STORY_SIZE.width),
-    height: Math.max(articleBox.height, MIN_STORY_SIZE.height),
-  });
+  const size = {
+    width: Math.max(articleBox.width, minimum.width),
+    height: Math.max(articleBox.height, minimum.height),
+  };
+  const snappedSize = native ? size : snapSize(size);
 
   return {
-    x: snapValue(boundedPosition.x),
-    y: snapValue(boundedPosition.y),
+    x: native ? boundedPosition.x : snapValue(boundedPosition.x),
+    y: native ? boundedPosition.y : snapValue(boundedPosition.y),
     width: Math.min(snappedSize.width, maxSizeFromPosition.width),
     height: Math.min(snappedSize.height, maxSizeFromPosition.height),
   };
@@ -2597,7 +2991,13 @@ const storyOverlapsAnother = (
   storyId: StoryFrameId,
   candidate: ArticleBoxModel,
 ) =>
-  stories.some((story) => story.id !== storyId && rectsOverlap(candidate, story));
+  stories.some((story) => {
+    if (story.id === storyId || !rectsOverlap(candidate, story)) return false;
+    const original = stories.find(s => s.id === storyId);
+    const contains = (outer: ArticleBoxModel, inner: ArticleBoxModel) => outer.x <= inner.x + .01 && outer.y <= inner.y + .01 && outer.x + outer.width >= inner.x + inner.width - .01 && outer.y + outer.height >= inner.y + inner.height - .01;
+    if (original && isReferenceTemplate(original.compositionSettings.editorialTemplateId) && rectsOverlap(original, story) && (contains(original, story) || contains(story, original))) return !(contains(candidate, story) || contains(story, candidate));
+    return true;
+  });
 
 const rectContains = (bounds: ArticleBoxModel, story: StoryFrame) =>
   story.x >= bounds.x &&
@@ -3562,11 +3962,19 @@ export const useEditorStore = create<EditorStore>((set, get) => ({
 
   importNewswireStories: (category, articles, options) =>
     set((state) => {
+      if (options?.templateId === SHABD_PAGE1_ID) articles = articles.map(prepareShabdPage1Newswire);
+      if (options?.templateId === SHABD_PAGE8_ID) articles = articles.map(prepareShabdPage8Newswire);
+      if (options?.templateId === SHABD_PAGE7_ID) articles = articles.map(prepareShabdPage7Newswire);
+      if (options?.templateId === SHABD_PAGE6_ID) articles = articles.map(prepareShabdPage6Newswire);
+      if (options?.templateId === SHABD_PAGE5_ID) articles = articles.map(prepareShabdPage5Newswire);
       if (articles.length === 0) {
         return {
           placementWarning: "No news articles found for this category",
         };
       }
+      const cliffCategories = options?.templateId === CLIFF_DUAL_SECTION_ID
+        ? options.sectionCategories ?? CLIFF_DUAL_SECTION_DEFAULTS : null;
+      const cliffAssignments = cliffCategories ? assignCliffSectionArticles(articles, cliffCategories) : null;
       const hasAnyNewswireImage = articles.some((a) => Boolean(a.imageUrl));
 
       // ── Step 1: Classify every incoming article by word count ──────────────
@@ -3591,7 +3999,11 @@ export const useEditorStore = create<EditorStore>((set, get) => ({
 
       // Front-page generation starts below the masthead band; inside pages use
       // the full content box exactly as before.
-      const layoutBounds = getPageKindContentBounds(options?.pageKind, options?.templateId);
+      const layoutBounds = getPageKindContentBounds(
+        options?.pageKind,
+        options?.templateId,
+        options?.insideHeaderHeightOverridePt,
+      );
 
       // An advertisement embedded in a regular page (as opposed to the
       // dedicated, ad-only Advertisement Page tab, which builds its own
@@ -3602,11 +4014,11 @@ export const useEditorStore = create<EditorStore>((set, get) => ({
       // explicit customLayout, so the dedicated Advertisement Page path
       // (which always does) is completely unaffected.
       const pageAdvertisementResult =
-        options?.pageAdvertisements?.length && !options?.customLayout
+        options?.templateId !== CLIFF_DUAL_SECTION_ID && options?.templateId !== SHABD_PAGE2_ID && options?.templateId !== SHABD_PAGE3_ID && options?.templateId !== SHABD_PAGE4_ID && options?.templateId !== SHABD_PAGE5_ID && options?.templateId !== SHABD_PAGE6_ID && options?.templateId !== SHABD_PAGE7_ID && options?.templateId !== SHABD_PAGE8_ID && options?.templateId !== SHABD_PAGE1_ID && options?.templateId !== BHOPAL_PAGE2_ID && options?.templateId !== SWADESH_PAGE3_ID && options?.templateId !== SWADESH_PAGE4_ID && options?.templateId !== SWADESH_PAGE5_ID && options?.templateId !== SWADESH_PAGE6_ID && options?.templateId !== SWADESH_PAGE1_ID && options?.templateId !== SWADESH_PAGE8_ID && options?.templateId !== SWADESH_PAGE7_ID && options?.pageAdvertisements?.length && !options?.customLayout
           ? buildPageAdvertisementsLayout(options.pageAdvertisements, layoutBounds, Math.max(1, articles.length))
           : null;
-      const resolvedCustomLayout = options?.customLayout ?? pageAdvertisementResult?.customLayout;
-      const resolvedCustomStories = pageAdvertisementResult
+      const resolvedCustomLayout = options?.sandboxRuntime ?? options?.customLayout ?? pageAdvertisementResult?.customLayout;
+      let resolvedCustomStories = pageAdvertisementResult
         ? [
             ...(options?.customStories ?? []),
             ...pageAdvertisementResult.adStoryFrameParamsList.map((params) => createStoryFrame(params)),
@@ -3618,13 +4030,15 @@ export const useEditorStore = create<EditorStore>((set, get) => ({
         : options?.templateId
         ? generateTemplateLayout({
             templateId: options.templateId,
+            rowGapPt: isCompactEnglishIndianInsidePage(options.templateId, options.pageKind ?? "inside", options.languageMode)
+              ? ENGLISH_INDIAN_INSIDE_ROW_GAP_PT : undefined,
             pageWidth: PAGE_BOUNDS.width,
             contentX: layoutBounds.x,
             contentY: layoutBounds.y,
             contentWidth: layoutBounds.width,
             contentHeight: layoutBounds.height,
             columnCount: pageColumnCount,
-            gutter: toPoints(DEFAULT_PAGE_MASTER.gutter),
+            gutter: toPoints(options.templateId === SWADESH_PLAIN_NINE_ID ? SWADESH_PLAIN_NINE_MASTER.gutter : DEFAULT_PAGE_MASTER.gutter),
           })
         : generateModularStoryLayout({
             classifiedArticles: classifiedForLayout,
@@ -3638,7 +4052,7 @@ export const useEditorStore = create<EditorStore>((set, get) => ({
           });
 
       const storyNumberOffset = 0; // Replace existing stories entirely.
-      const layoutSlots = layout.slots;
+      const layoutSlots = options?.templateId === SWADESH_PAGE4_ID ? layout.slots.filter(slot => slot.storyNumber !== 7) : layout.slots;
       // A nested sidebar (a slot placed inside another slot rather than beside
       // it) has to be carved out of its parent's body, or the two overprint.
       // Collect those rectangles against the parent's story number.
@@ -3770,6 +4184,21 @@ export const useEditorStore = create<EditorStore>((set, get) => ({
         });
       }
 
+      const plannedTeaserBySlot = new Map<number, NewswireStory>();
+      if (options?.templateId === "CliffFrontSkybox10A" && options.pageKind === "front" && !resolvedCustomLayout) {
+        const plannedTeasers = articles.filter((article) =>
+          Number.isFinite(options.skyboxTeaserPageByArticleId?.[article.id]),
+        );
+        const teaserSlots = layoutSlots
+          .map((slot: any, slotIndex: number) => ({ slot, slotIndex }))
+          .filter(({ slot, slotIndex }: any) => slot.storyNumber <= 4 &&
+            !articles[slotToPreferredArticleIndex.get(slotIndex) ?? -1]?.manualPinned)
+          .sort((a: any, b: any) => a.slot.storyNumber - b.slot.storyNumber);
+        teaserSlots.forEach(({ slotIndex }: any, index: number) => {
+          if (plannedTeasers[index]) plannedTeaserBySlot.set(slotIndex, plannedTeasers[index]);
+        });
+      }
+      const plannedTeaserIds = new Set([...plannedTeaserBySlot.values()].map((article) => article.id));
       const frontTopStoryY = Math.min(...layoutSlots.map((slot: any) => Number(slot.y ?? 0)));
       const slotAssignments = layoutSlots.map((slot: any, slotIndex: number) => {
         const language = getSlotLanguage(languageMode, slotIndex);
@@ -3876,10 +4305,28 @@ export const useEditorStore = create<EditorStore>((set, get) => ({
           );
         }
 
-        const wantsImage = !resolvedCustomLayout && slot.columnSpan >= 3;
-        const isFrontTopStorySlot = isFrontPageTopStorySlot(slot, frontTopStoryY, options);
-        const frontTopImagePool = (wantsImage ? imageArticles : noImageArticles).filter(isFrontPageLeadCategoryArticle);
-        const frontTopAnyImagePool = articles.filter(isFrontPageLeadCategoryArticle);
+        const isCliffFrontSkyboxTopTeaserSlot =
+          options?.templateId === "CliffFrontSkybox10A" &&
+          options?.pageKind === "front" &&
+          [1, 2, 3, 4].includes(slot.storyNumber);
+        if (options?.sandboxRuntime) { capacity = options.sandboxRuntime.slots[slotIndex].recommendedApiTier; preferred = articles[slotIndex]; }
+        const plannedTeaser = plannedTeaserBySlot.get(slotIndex);
+        if (plannedTeaser) preferred = plannedTeaser;
+        let availableArticles = plannedTeaserIds.size
+          ? articles.filter((article) => !plannedTeaserIds.has(article.id) || article === plannedTeaser)
+          : articles;
+        const sandboxCategory = options?.sandboxRuntime?.slots[slotIndex].article.category;
+        if (sandboxCategory && sandboxCategory !== "Any") {
+          availableArticles = availableArticles.filter(article => article.category.toLowerCase() === sandboxCategory.toLowerCase());
+          if (preferred?.category.toLowerCase() !== sandboxCategory.toLowerCase()) preferred = undefined;
+        }
+        const availableImageArticles = plannedTeaserIds.size || options?.sandboxRuntime ? availableArticles.filter((article) => Boolean(article.imageUrl)) : imageArticles;
+        const availableNoImageArticles = plannedTeaserIds.size || options?.sandboxRuntime ? availableArticles.filter((article) => !article.imageUrl) : noImageArticles;
+        if (preferred && plannedTeaserIds.has(preferred.id) && preferred !== plannedTeaser) preferred = undefined;
+        const wantsImage = options?.sandboxRuntime ? options.sandboxRuntime.slots[slotIndex].article.imagePreference !== "none" && Boolean(options.sandboxRuntime.slots[slotIndex].settings.sandbox.imageBounds) : !resolvedCustomLayout && (options?.templateId === SHABD_PAGE1_ID ? Boolean(SHABD_PAGE1_SLOTS.find(s => s.number === slot.storyNumber)?.image) : options?.templateId === SHABD_PAGE8_ID ? Boolean(SHABD_PAGE8_SLOTS.find(s => s.number === slot.storyNumber)?.image) : options?.templateId === SHABD_PAGE7_ID ? Boolean(SHABD_PAGE7_SLOTS.find(s => s.number === slot.storyNumber)?.image) : options?.templateId === SHABD_PAGE6_ID ? Boolean(SHABD_PAGE6_SLOTS.find(s => s.number === slot.storyNumber)?.image) : options?.templateId === SHABD_PAGE5_ID ? Boolean(SHABD_PAGE5_SLOTS.find(s => s.number === slot.storyNumber)?.image) : options?.templateId === SHABD_PAGE4_ID ? Boolean(SHABD_PAGE4_SLOTS.find(s => s.number === slot.storyNumber)?.image) : options?.templateId === SHABD_PAGE3_ID ? Boolean(SHABD_PAGE3_SLOTS.find(s => s.number === slot.storyNumber)?.image) : options?.templateId === SHABD_PAGE2_ID ? Boolean(SHABD_PAGE2_SLOTS.find(s => s.number === slot.storyNumber)?.image) : options?.templateId === SWADESH_PAGE1_ID ? [1, 2, 3, 6, 7, 8, 9, 10, 11].includes(slot.storyNumber) : options?.templateId === SWADESH_PAGE8_ID ? [6, 7, 8, 10, 12, 13].includes(slot.storyNumber) : options?.templateId === SWADESH_PAGE7_ID ? [6, 7, 8, 10, 12, 13, 14].includes(slot.storyNumber) : options?.templateId === SWADESH_PAGE6_ID ? [2, 3, 4].includes(slot.storyNumber) : options?.templateId === SWADESH_PAGE5_ID ? [2, 3, 7, 10].includes(slot.storyNumber) : options?.templateId === SWADESH_PAGE4_ID ? [1, 2, 4, 6].includes(slot.storyNumber) : options?.templateId === SWADESH_PAGE3_ID || isCliffFrontSkyboxTopTeaserSlot || slot.columnSpan >= 3);
+        const isFrontTopStorySlot = !isCliffFrontSkyboxTopTeaserSlot && isFrontPageTopStorySlot(slot, frontTopStoryY, options);
+        const frontTopImagePool = (wantsImage ? availableImageArticles : availableNoImageArticles).filter(isFrontPageLeadCategoryArticle);
+        const frontTopAnyImagePool = availableArticles.filter(isFrontPageLeadCategoryArticle);
         const preferredMatchesFrontTop =
           !isFrontTopStorySlot ||
           (preferred ? isFrontPageLeadCategoryArticle(preferred) : false);
@@ -3909,7 +4356,8 @@ export const useEditorStore = create<EditorStore>((set, get) => ({
           preferred?.manualPinned &&
           !usedNewswireIds.has(preferred.id) &&
           hasMeaningfulLocalizedContent(preferred, language, capacity);
-        const item = resolvedCustomLayout
+        if (cliffAssignments) { preferred = cliffAssignments.get(slot.storyNumber); capacity = 1000; }
+        const item = cliffAssignments ? preferred : resolvedCustomLayout
           ? preferred
           : editorialPinned || manualPinned
           ? preferred
@@ -3921,13 +4369,16 @@ export const useEditorStore = create<EditorStore>((set, get) => ({
             : isFrontTopStorySlot
               ? selectUnusedNewswireArticle(frontTopImagePool, usedNewswireIds, language, capacity)
                 ?? selectUnusedNewswireArticle(frontTopAnyImagePool, usedNewswireIds, language, capacity)
-                ?? selectUnusedNewswireArticle(wantsImage ? imageArticles : noImageArticles, usedNewswireIds, language, capacity)
-                ?? selectUnusedNewswireArticle(articles, usedNewswireIds, language, capacity)
-            : selectUnusedNewswireArticle(wantsImage ? imageArticles : noImageArticles, usedNewswireIds, language, capacity)
-              ?? selectUnusedNewswireArticle(articles, usedNewswireIds, language, capacity);
+                ?? selectUnusedNewswireArticle(wantsImage ? availableImageArticles : availableNoImageArticles, usedNewswireIds, language, capacity)
+                ?? selectUnusedNewswireArticle(availableArticles, usedNewswireIds, language, capacity)
+            : selectUnusedNewswireArticle(wantsImage ? availableImageArticles : availableNoImageArticles, usedNewswireIds, language, capacity)
+              ?? selectUnusedNewswireArticle(availableArticles, usedNewswireIds, language, capacity);
 
         if (!item) {
           throw new Error(getMissingLanguageMessage(languageMode, language));
+        }
+        if (options?.sandboxRuntime?.slots[slotIndex].article.imagePreference === "required" && !item.imageUrl) {
+          throw new Error(`Article ${slot.storyNumber} requires a news photograph, but no suitable story with a photograph is available.`);
         }
 
         usedNewswireIds.add(item.id);
@@ -3939,6 +4390,14 @@ export const useEditorStore = create<EditorStore>((set, get) => ({
           capacity,
         };
       });
+
+      // This template deliberately keeps empty photo slots for manual replacement.
+      // Custom/ad/Sandbox layouts continue to follow their own image policies.
+      const reserveImageFrameForSlot = (slotIndex: number) =>
+        !resolvedCustomLayout && !options?.sandboxRuntime && keepsIndianFront8BImageFrame(
+          options?.templateId, options?.pageKind ?? "inside", slotAssignments[slotIndex]?.language,
+          layoutSlots[slotIndex]?.storyNumber, layoutSlots[slotIndex]?.columnSpan,
+        );
 
       // ── Step 3: Create StoryFrame objects from the layout slots ──────────
       let isPreviousStyled = false;
@@ -4030,10 +4489,23 @@ export const useEditorStore = create<EditorStore>((set, get) => ({
           slot.height < 260;
         const isAkhandVicharManthanImageSlot =
           isAkhandVicharManthan6A && [2, 3, 4, 5, 6].includes(slot.storyNumber);
+        // The three English-only corrections this template needs. Every one of
+        // them is off for Hindi, whose boxes print correctly as traced -- see
+        // AKHAND_VICHAR_MANTHAN_6A_NARROW_SLOTS for what each one fixes.
+        const isAkhandVicharManthanEnglish = isAkhandVicharManthan6A && language === "english";
+        const isAkhandVicharManthanEnglishNarrowSlot =
+          isAkhandVicharManthanEnglish &&
+          AKHAND_VICHAR_MANTHAN_6A_NARROW_SLOTS.includes(slot.storyNumber);
+        const isAkhandVicharManthanEnglishFootSlot =
+          isAkhandVicharManthanEnglish && slot.storyNumber === AKHAND_VICHAR_MANTHAN_6A_FOOT_SLOT;
         const youthUpdateInsideCompactSlot = isYouthUpdateInsideStory && slot.columnSpan <= 2;
         // Story numbers moved when the left rail went from three briefs to two
         // (11 slots -> 10): the middle package is 7 and the related-news box 8.
         const isCliffFrontSep15MidPackage = options?.templateId === "CliffFrontSep15" && slot.storyNumber === 7;
+        const isCliffFrontSkyboxTopTeaser =
+          options?.templateId === "CliffFrontSkybox10A" &&
+          options?.pageKind === "front" &&
+          [1, 2, 3, 4].includes(slot.storyNumber);
         // A tinted cut-in: a box set inside another story's text, standing on a
         // pale wash instead of a hairline frame. Driven by the slot's own
         // `insetInto` declaration, so any template can have one -- and so the
@@ -4044,7 +4516,17 @@ export const useEditorStore = create<EditorStore>((set, get) => ({
         const isTintedCutIn = Boolean(cutInTint);
         const isEditorRailFrontLayout = options?.templateId === EDITOR_RAIL_FRONT_TEMPLATE_ID;
         const isEditorRailFrontFurnitureSlot = isEditorRailFrontLayout && slot.storyNumber === 1;
-        const resolvedImageEnabled = isAkhandEditorial5A || isAkhandVicharManthanImageSlot
+        // The Urdu composer assigns its own photo slots; backing-frame geometry
+        // must not discard photos before that assignment can happen.
+        const isUrduEditionDesign = options?.urduMode === true &&
+          [...URDU_NEW_FRONT_LAYOUTS, ...URDU_NEW_INSIDE_LAYOUTS].some(layout => layout.id === options.urduLayoutId);
+        const resolvedImageEnabled = reserveImageFrameForSlot(slotIndex)
+          ? true
+          : isUrduEditionDesign
+          ? Boolean(item?.imageUrl)
+          : isCliffFrontSkyboxTopTeaser
+          ? Boolean(item?.imageUrl)
+          : isAkhandEditorial5A || isAkhandVicharManthanImageSlot
           ? true
           : priorityForbidsImage ||
             verySmallImageDenied ||
@@ -4200,7 +4682,7 @@ export const useEditorStore = create<EditorStore>((set, get) => ({
           slot.columnSpan >= 4 &&
           slot.height <= 310;
 
-        const baseStory = createStoryFrame({
+        let baseStory = createStoryFrame({
           id: `story-${storyNumberOffset + slot.storyNumber}`,
           templateStoryNumber: slot.storyNumber,
           role: getRoleFromPriority(slot.priority),
@@ -4290,6 +4772,17 @@ export const useEditorStore = create<EditorStore>((set, get) => ({
             : {}),
           ...(frontPageTwoColumnImageAlignment
             ? { imageAlignment: frontPageTwoColumnImageAlignment, imageColumnSpan: 1 as StoryColumnSpan }
+            : {}),
+          ...(isCliffFrontSkyboxTopTeaser && resolvedImageEnabled
+            ? {
+                imageAlignment: "top-right" as const,
+                imageColumnSpan: 1 as StoryColumnSpan,
+                imageHeight: Math.max(42, slot.height - 8),
+                imageHeightMode: "fixed" as const,
+                autoSizeImage: false,
+                imageWrapMode: "none" as const,
+                imageSizeLocked: true,
+              }
             : {}),
           ...(isFrontPageBottomThreeColumn && resolvedImageEnabled
             ? { imageAlignment: "top-right" as const, imageColumnSpan: 1 as StoryColumnSpan }
@@ -4486,6 +4979,33 @@ export const useEditorStore = create<EditorStore>((set, get) => ({
             ...(isAkhandEditorial5AMiddleBand ? { headlineToBylineExtraGap: 6 } : {}),
             ...(isAkhandEditorial5A && slot.storyNumber === 4 ? { headlineToBylineExtraGap: 7 } : {}),
             ...(isAkhandVicharManthan6A && slot.storyNumber === 2 ? { headlineToBylineExtraGap: -2 } : {}),
+            // A one-column box's photo sits directly under its title, and the
+            // editorial page reclaims the headline's trailing leading, so the
+            // two met on the printed page. Additive clearance, English only.
+            ...(isAkhandVicharManthanEnglishNarrowSlot
+              ? { headlineToBylineExtraGap: AKHAND_VICHAR_MANTHAN_6A_NARROW_TITLE_CLEARANCE }
+              : {}),
+            // The foot band's one-row headline is set in a ruled box. Only the
+            // headline's own container is touched; the box's article container
+            // (finalContainerStyles, below) is left exactly as it was.
+            ...(isAkhandVicharManthanEnglishFootSlot
+              ? {
+                  containerStyles: {
+                    ...prototypeArticle.containerStyles,
+                    headline: {
+                      ...prototypeArticle.containerStyles.headline,
+                      mode: "frame" as const,
+                      frameMode: "frame" as const,
+                      frameBackgroundColor: AKHAND_VICHAR_MANTHAN_6A_FOOT_HEADLINE_BOX.background,
+                      containerBackgroundColor: AKHAND_VICHAR_MANTHAN_6A_FOOT_HEADLINE_BOX.background,
+                      frameBorderWidth: AKHAND_VICHAR_MANTHAN_6A_FOOT_HEADLINE_BOX.borderWidth,
+                      containerBorderWidth: AKHAND_VICHAR_MANTHAN_6A_FOOT_HEADLINE_BOX.borderWidth,
+                      frameBorderColor: AKHAND_VICHAR_MANTHAN_6A_FOOT_HEADLINE_BOX.border,
+                      containerBorderColor: AKHAND_VICHAR_MANTHAN_6A_FOOT_HEADLINE_BOX.border,
+                    },
+                  },
+                }
+              : {}),
             ...(isEightColumnTwoColumnSlot ? { headlineToBylineExtraGap: 4 } : {}),
             // NOTE on the related-news box's headline-to-body step: it is not a
             // free dial. The body's first line sits on its own ~12pt advance, so
@@ -4541,6 +5061,15 @@ export const useEditorStore = create<EditorStore>((set, get) => ({
             // rather than on the story frame -- this is the object the
             // composer actually reads headlineMaxLines from.
             ...(isShallowAdBox ? { headlineMaxLines: 1 } : {}),
+            ...(isCliffFrontSkyboxTopTeaser
+              ? {
+                  suppressByline: true,
+                  suppressSubheadline: true,
+                  suppressInlineSubheadings: true,
+                  suppressBodySegments: true,
+                  headlineMaxLines: 1,
+                }
+              : {}),
             ...(isYouthUpdateFrontStory || isYouthUpdateInsideStory
               ? {
                   englishBodyHyphenation: true,
@@ -4568,6 +5097,13 @@ export const useEditorStore = create<EditorStore>((set, get) => ({
                   // justified down to the bottom rule, as the sub-editor sets it.
                   ...EDITORIAL_FILL_TO_FOOT,
                   ...(isAkhandEditorial5AStory3Headline ? { headlineMaxLines: 1 } : {}),
+                  // Vichar Manthan's foot band, English only: one row. This is
+                  // also what sizes it -- the fitter shrinks toward a single
+                  // line, which lands this box at roughly half the "hero" tier
+                  // it otherwise scores (see AKHAND_VICHAR_MANTHAN_6A_FOOT_SLOT).
+                  // In Hindi the box is the राशिफल grid and prints no headline
+                  // at all, so nothing there is affected.
+                  ...(isAkhandVicharManthanEnglishFootSlot ? { headlineMaxLines: 1 } : {}),
                 }
               : {}),
             // No deliberate white at the end of an article, on any news page.
@@ -4606,6 +5142,39 @@ export const useEditorStore = create<EditorStore>((set, get) => ({
           category,
         });
 
+        if (cliffCategories) baseStory = prepareCliffDualSectionStory(baseStory, Boolean(item?.imageUrl), cliffCategories[slot.storyNumber <= 3 ? 0 : 1]);
+        if (options?.templateId === SWADESH_PLAIN_NINE_ID) baseStory = prepareSwadeshPlainNineStory(baseStory, Boolean(item?.imageUrl));
+        if (options?.templateId === SHABD_PAGE2_ID) baseStory = prepareShabdPage2Story(baseStory, Boolean(item?.imageUrl));
+        if (options?.templateId === SHABD_PAGE3_ID) baseStory = prepareShabdPage3Story(baseStory, Boolean(item?.imageUrl));
+        if (options?.templateId === SHABD_PAGE4_ID) baseStory = prepareShabdPage4Story(baseStory, Boolean(item?.imageUrl));
+        if (options?.templateId === SHABD_PAGE5_ID) baseStory = prepareShabdPage5Story(baseStory, Boolean(item?.imageUrl));
+        if (options?.templateId === SHABD_PAGE6_ID) baseStory = prepareShabdPage6Story(baseStory, Boolean(item?.imageUrl));
+        if (options?.templateId === SHABD_PAGE7_ID) baseStory = prepareShabdPage7Story(baseStory, Boolean(item?.imageUrl));
+        if (options?.templateId === SHABD_PAGE8_ID) baseStory = prepareShabdPage8Story(baseStory, Boolean(item?.imageUrl));
+        if (options?.templateId === SHABD_PAGE1_ID) baseStory = prepareShabdPage1Story(baseStory, Boolean(item?.imageUrl));
+        if (options?.templateId === SWADESH_PAGE4_ID) baseStory = prepareSwadeshPage4Story(baseStory, Boolean(item?.imageUrl));
+        if (options?.templateId === SWADESH_PAGE1_ID) {
+          baseStory = prepareSwadeshPage1Story(baseStory, Boolean(item?.imageUrl) && [1, 2, 3, 6, 7, 8, 9, 10, 11].includes(slot.storyNumber));
+        }
+        if (options?.templateId === SWADESH_PAGE8_ID) {
+          baseStory = prepareSwadeshPage8Story(baseStory, Boolean(item?.imageUrl) && [6, 7, 8, 10, 12, 13].includes(slot.storyNumber));
+        }
+        if (options?.templateId === SWADESH_PAGE7_ID) {
+          baseStory = prepareSwadeshPage7Story(baseStory, Boolean(item?.imageUrl) && [6, 7, 8, 10, 12, 13, 14].includes(slot.storyNumber));
+        }
+        if (options?.templateId === SWADESH_PAGE6_ID) {
+          baseStory = prepareSwadeshPage6Story(baseStory, Boolean(item?.imageUrl) && [2, 3, 4].includes(slot.storyNumber));
+        }
+        if (options?.templateId === SWADESH_PAGE5_ID) {
+          baseStory = prepareSwadeshPage5Story(baseStory, Boolean(item?.imageUrl) && [2, 3, 7, 10].includes(slot.storyNumber));
+        }
+        if (options?.templateId === SWADESH_PAGE3_ID) {
+          baseStory = prepareSwadeshPage3Story(baseStory, Boolean(item?.imageUrl));
+        }
+        if (options?.templateId === BHOPAL_PAGE2_ID) {
+          baseStory = prepareBhopalPage2Story(baseStory, Boolean(item?.imageUrl));
+        }
+        if (options?.sandboxRuntime) baseStory = applySandboxSlot({...baseStory,compositionSettings:{...baseStory.compositionSettings,...getSandboxCompositionSettings()}}, options.sandboxRuntime.slots[slotIndex], Boolean(item?.imageUrl),item);
         if (!item) {
           return baseStory;
         }
@@ -4641,6 +5210,8 @@ export const useEditorStore = create<EditorStore>((set, get) => ({
           isAkhandEditorial5A,
           isAkhandEditorial5A &&
             (slot.storyNumber === 2 || slot.storyNumber === 3 || slot.storyNumber === 5),
+          undefined,
+          isAkhandVicharManthanEnglishNarrowSlot,
         );
 
         // Prevent subheading background box collisions on adjacent/consecutive stories
@@ -4906,7 +5477,17 @@ export const useEditorStore = create<EditorStore>((set, get) => ({
         }
         // ────────────────────────────────────────────────────────────────────
 
-        let articleData = chooseLayoutFittedNewswireArticleData({
+        // Urdu fits text in composeUrduBox; the backing template only supplies
+        // frames. Running the Latin/Devanagari fitter here blocks generation.
+        // Teasers likewise render their own geometry.
+        let articleData = options?.urduMode === true || isCliffFrontSkyboxTopTeaser
+          ? applyNewswireImportTypography({
+              ...initialArticleData,
+              headlineColor: finalHeadlineColor,
+              subheadlineBanner: finalSubheadlineBanner,
+              containerStyles: finalContainerStyles,
+            }, language, options, usesRaggedRightBody(baseStory, item))
+          : chooseLayoutFittedNewswireArticleData({
           baseStory,
           item: isYouthUpdateShortNewsSlot ? { ...item, raggedRight: true } : item,
           language,
@@ -4948,6 +5529,52 @@ export const useEditorStore = create<EditorStore>((set, get) => ({
             source: "",
             showCredit: false,
             showSource: false,
+          };
+        }
+
+        if (isCliffFrontSkyboxTopTeaser) {
+          const teaserCategory = String(item.category || category || "").trim();
+          const teaserHeadline = String(item.headline || "").trim();
+          articleData = {
+            ...articleData,
+            kicker: {
+              ...articleData.kicker,
+              enabled: false,
+              text: normalizeRichText(""),
+            },
+            strap: {
+              ...articleData.strap,
+              enabled: false,
+              text: normalizeRichText(""),
+            },
+            headline: normalizeRichText(""),
+            subheadline: normalizeRichText(""),
+            summaryBullets: [],
+            inlineSubheadingEnabled: false,
+            body: normalizeRichText(""),
+            bodyParagraphs: [],
+            caption: {
+              ...articleData.caption,
+              enabled: false,
+              text: "",
+              creditText: "",
+              photographer: "",
+              agency: "",
+              source: "",
+              showCredit: false,
+              showSource: false,
+            },
+            skyboxTeaser: {
+              category: teaserCategory,
+              headline: teaserHeadline,
+              // The planned page wins. categoryPageNumbers only says where a
+              // category lives, which is not a promise about this story --
+              // relying on it alone is what made the badge point at pages the
+              // teased article was never placed on (see skyboxTeaserPlan.ts).
+              pageNumber:
+                options.skyboxTeaserPageByArticleId?.[String(item.id ?? "")] ??
+                resolveCategoryPageNumber(options.categoryPageNumbers, teaserCategory),
+            },
           };
         }
 
@@ -5025,7 +5652,7 @@ export const useEditorStore = create<EditorStore>((set, get) => ({
           }
         }
 
-        return {
+        const importedStory = {
           ...markStoryDirty(baseStory, {
             textDirty: true,
             compositionDirty: true,
@@ -5036,7 +5663,151 @@ export const useEditorStore = create<EditorStore>((set, get) => ({
           articleData,
           contentLanguage: language,
         };
+        if (cliffCategories) return prepareCliffDualSectionStory(importedStory, Boolean(item.imageUrl), cliffCategories[slot.storyNumber <= 3 ? 0 : 1]);
+        if (options?.templateId === SWADESH_PLAIN_NINE_ID) return prepareSwadeshPlainNineStory(importedStory, Boolean(item.imageUrl));
+        if (options?.templateId === SWADESH_PAGE4_ID) {
+          const localized = getLocalizedArticleContent(item, language, 1000);
+          return prepareSwadeshPage4Story({ ...importedStory, articleData: { ...importedStory.articleData,
+            headline: normalizeRichText(selectSwadeshPage4Headline(item, slot.storyNumber, language)), subheadline: normalizeRichText(localized?.subheadline || item.subheadline || "") } },
+            Boolean(item.imageUrl), createSwadeshPage4Copy(item, slot.storyNumber, language));
+        }
+        if (options?.templateId === SWADESH_PAGE1_ID) {
+          const localized = getLocalizedArticleContent(item, language, 1000);
+          const prepared = prepareSwadeshPage1Story({ ...importedStory, articleData: { ...importedStory.articleData,
+            headline: normalizeRichText(selectSwadeshPage1Headline(item, slot.storyNumber, language)),
+            subheadline: normalizeRichText(localized?.subheadline || item.subheadline || "") } },
+            Boolean(item.imageUrl) && [1, 2, 3, 6, 7, 8, 9, 10, 11].includes(slot.storyNumber), createSwadeshPage1Copy(item, slot.storyNumber, language));
+          return fitSwadeshPage1Newswire(prepared,item.manualPinned);
+        }
+        if (options?.templateId === SHABD_PAGE2_ID) {
+          const localized = getLocalizedArticleContent(item, language, 1000);
+          return prepareShabdPage2Story({ ...importedStory, articleData: { ...importedStory.articleData,
+            headline: normalizeRichText(selectShabdPage2Headline(item, slot.storyNumber, language)),
+            subheadline: normalizeRichText(localized?.subheadline || item.subheadline || "") } }, Boolean(item.imageUrl));
+        }
+        if (options?.templateId === SHABD_PAGE3_ID) {
+          const localized = getLocalizedArticleContent(item, language, 1000);
+          return prepareShabdPage3Story({ ...importedStory, articleData: { ...importedStory.articleData,
+            headline: normalizeRichText(selectShabdPage3Headline(item, slot.storyNumber, language)),
+            subheadline: normalizeRichText(localized?.subheadline || item.subheadline || "") } }, Boolean(item.imageUrl));
+        }
+        if (options?.templateId === SHABD_PAGE4_ID) {
+          const localized = getLocalizedArticleContent(item, language, 1000);
+          const fullBody = selectShabdPage4Body(item, language);
+          return prepareShabdPage4Story({ ...importedStory, articleData: { ...importedStory.articleData,
+            body: fullBody ? normalizeRichText(normalizeArticleBodyText(fullBody, localized?.headline || item.headline, localized?.subheadline || item.subheadline || "")) : importedStory.articleData.body,
+            headline: normalizeRichText(selectShabdPage4Headline(item, slot.storyNumber, language)),
+            subheadline: normalizeRichText(localized?.subheadline || item.subheadline || "") } }, Boolean(item.imageUrl));
+        }
+        if (options?.templateId === SHABD_PAGE5_ID) {
+          const localized = getLocalizedArticleContent(item, language, 1000);
+          const fullBody = selectShabdPage5Body(item, language);
+          return prepareShabdPage5Story({ ...importedStory, articleData: { ...importedStory.articleData,
+            body: fullBody ? normalizeRichText(normalizeArticleBodyText(fullBody, localized?.headline || item.headline, localized?.subheadline || item.subheadline || "")) : importedStory.articleData.body,
+            summaryBullets: selectShabdPage5Topics(item, language),
+            headline: normalizeRichText(selectShabdPage5Headline(item, slot.storyNumber, language)),
+            subheadline: normalizeRichText(localized?.subheadline || item.subheadline || "") } }, Boolean(item.imageUrl));
+        }
+        if (options?.templateId === SHABD_PAGE6_ID) {
+          const localized = getLocalizedArticleContent(item, language, 1000);
+          const fullBody = selectShabdPage6Body(item, language);
+          return prepareShabdPage6Story({ ...importedStory, articleData: { ...importedStory.articleData,
+            body: fullBody ? normalizeRichText(normalizeArticleBodyText(fullBody, localized?.headline || item.headline, localized?.subheadline || item.subheadline || "")) : importedStory.articleData.body,
+            summaryBullets: selectShabdPage6Topics(item, language),
+            headline: normalizeRichText(selectShabdPage6Headline(item, slot.storyNumber, language)),
+            subheadline: normalizeRichText(localized?.subheadline || item.subheadline || "") } }, Boolean(item.imageUrl));
+        }
+        if (options?.templateId === SHABD_PAGE7_ID) {
+          const localized = getLocalizedArticleContent(item, language, 1000);
+          const fullBody = selectShabdPage7Body(item, language);
+          return prepareShabdPage7Story({ ...importedStory, articleData: { ...importedStory.articleData,
+            body: fullBody ? normalizeRichText(normalizeArticleBodyText(fullBody, localized?.headline || item.headline, localized?.subheadline || item.subheadline || "")) : importedStory.articleData.body,
+            summaryBullets: selectShabdPage7Topics(item, language),
+            headline: normalizeRichText(selectShabdPage7Headline(item, slot.storyNumber, language)),
+            subheadline: normalizeRichText(localized?.subheadline || item.subheadline || "") } }, Boolean(item.imageUrl));
+        }
+        if (options?.templateId === SHABD_PAGE8_ID) {
+          const localized = getLocalizedArticleContent(item, language, 1000);
+          const fullBody = selectShabdPage8Body(item, language);
+          return prepareShabdPage8Story({ ...importedStory, articleData: { ...importedStory.articleData,
+            body: fullBody ? normalizeRichText(normalizeArticleBodyText(fullBody, localized?.headline || item.headline, localized?.subheadline || item.subheadline || "")) : importedStory.articleData.body,
+            summaryBullets: selectShabdPage8Topics(item, language),
+            headline: normalizeRichText(selectShabdPage8Headline(item, slot.storyNumber, language)),
+            subheadline: normalizeRichText(localized?.subheadline || item.subheadline || "") } }, Boolean(item.imageUrl));
+        }
+        if (options?.templateId === SHABD_PAGE1_ID) {
+          const localized = getLocalizedArticleContent(item, language, 1000);
+          const fullBody = selectShabdPage1Body(item, language);
+          return prepareShabdPage1Story({ ...importedStory, articleData: { ...importedStory.articleData,
+            body: fullBody ? normalizeRichText(normalizeArticleBodyText(fullBody, localized?.headline || item.headline, localized?.subheadline || item.subheadline || "")) : importedStory.articleData.body,
+            summaryBullets: selectShabdPage1Topics(item, language),
+            headline: normalizeRichText(selectShabdPage1Headline(item, slot.storyNumber, language)),
+            subheadline: normalizeRichText(localized?.subheadline || item.subheadline || "") } }, Boolean(item.imageUrl));
+        }
+        if (options?.templateId === SWADESH_PAGE8_ID) {
+          const localized = getLocalizedArticleContent(item, language, 1000);
+          const prepared = prepareSwadeshPage8Story({ ...importedStory, articleData: { ...importedStory.articleData,
+            headline: normalizeRichText(selectSwadeshPage8Headline(item, slot.storyNumber, language)),
+            subheadline: normalizeRichText(localized?.subheadline || item.subheadline || "") } },
+            Boolean(item.imageUrl) && [6, 7, 8, 10, 12, 13].includes(slot.storyNumber), createSwadeshPage8Copy(item, slot.storyNumber, language));
+          return fitSwadeshPage8Newswire(prepared,item.manualPinned);
+        }
+        if (options?.templateId === SWADESH_PAGE7_ID) {
+          const localized = getLocalizedArticleContent(item, language, 1000);
+          const prepared = prepareSwadeshPage7Story({ ...importedStory, articleData: { ...importedStory.articleData,
+            headline: normalizeRichText(selectSwadeshPage7Headline(item, slot.storyNumber, language)),
+            subheadline: normalizeRichText(localized?.subheadline || item.subheadline || "") } },
+            Boolean(item.imageUrl) && [6, 7, 8, 10, 12, 13, 14].includes(slot.storyNumber), createSwadeshPage7Copy(item, slot.storyNumber, language));
+          return fitSwadeshPage7Newswire(prepared,item.manualPinned);
+        }
+        if (options?.templateId === SWADESH_PAGE6_ID) {
+          const localized = getLocalizedArticleContent(item, language, 1000);
+          const prepared = prepareSwadeshPage6Story({ ...importedStory, articleData: {
+            ...importedStory.articleData,
+            headline: normalizeRichText(selectSwadeshPage6Headline(item, slot.storyNumber, language)),
+            subheadline: normalizeRichText(localized?.subheadline || item.subheadline || ""),
+          } }, Boolean(item.imageUrl) && [2, 3, 4].includes(slot.storyNumber), createSwadeshPage6Copy(item, slot.storyNumber, language));
+          return fitSwadeshPage6Newswire(prepared, item.manualPinned);
+        }
+        if (options?.templateId === SWADESH_PAGE5_ID) {
+          const localized = getLocalizedArticleContent(item, language, 1000);
+          return prepareSwadeshPage5Story({ ...importedStory, articleData: {
+            ...importedStory.articleData,
+            headline: normalizeRichText(selectSwadeshPage5Headline(item, slot.storyNumber, language)),
+            subheadline: normalizeRichText(localized?.subheadline || item.subheadline || ""),
+          } }, Boolean(item.imageUrl) && [2, 3, 7, 10].includes(slot.storyNumber), createSwadeshPage5Copy(item, slot.storyNumber, language));
+        }
+        if (options?.templateId === SWADESH_PAGE3_ID) {
+          const localized = getLocalizedArticleContent(item, language, 1000);
+          return prepareSwadeshPage3Story({ ...importedStory, articleData: {
+            ...importedStory.articleData,
+            headline: normalizeRichText(selectSwadeshPage3Headline(item, slot.storyNumber, language)),
+            subheadline: normalizeRichText(localized?.subheadline || item.subheadline || ""),
+          } }, Boolean(item.imageUrl), createSwadeshPage3Copy(item, slot.storyNumber, language));
+        }
+        if (options?.templateId === BHOPAL_PAGE2_ID) {
+          const localized = getLocalizedArticleContent(item, language, 1000);
+          return prepareBhopalPage2Story({ ...importedStory, articleData: {
+            ...importedStory.articleData,
+            subheadline: normalizeRichText(localized?.subheadline || item.subheadline || ""),
+            editorPortraitUrl: item.editorPortraitUrl || importedStory.articleData.editorPortraitUrl,
+          } }, Boolean(item.imageUrl));
+        }
+        return importedStory;
       });
+
+      if (options?.templateId === SWADESH_PAGE4_ID) {
+        const rail = layout.slots.find(slot => slot.storyNumber === 7)!;
+        newStories.push(prepareSwadeshPage4Story(createStoryFrame({ id: "story-7", ...rail, templateStoryNumber: 7,
+          articleData: { ...cloneArticleData(prototypeArticle), headline: "पंचांग एवं दैनिक राशिफल", subheadline: "", body: "" }, contentLanguage: "hindi" }), false));
+      }
+
+      if (options?.sandboxRuntime) {
+        const runtime = options.sandboxRuntime;
+        newStories.forEach((story, index) => {
+          newStories[index] = applySandboxSlot(story, runtime.slots[index], Boolean(slotAssignments[index]?.item?.imageUrl),slotAssignments[index]?.item);
+        });
+      }
 
       // ── Narrow-column badge kicker: exactly one per page ───────────────────
       // The pill-on-a-bordered-box treatment is a page accent. Applying it to
@@ -5185,10 +5956,12 @@ export const useEditorStore = create<EditorStore>((set, get) => ({
       // news pages: a page-representative photo reused where a story has
       // none) is untouched.
       const isBatchEditorialPage = options?.pageKind === "editorial" && options?.isBatchGeneration === true;
-      const fallbackImageUrl = reserveAkhandEditorialImageFields || isBatchEditorialPage
+      const fallbackImageUrl = options?.templateId === CLIFF_DUAL_SECTION_ID || options?.templateId === SWADESH_PLAIN_NINE_ID || options?.templateId === SHABD_PAGE1_ID || options?.templateId === SHABD_PAGE8_ID || options?.templateId === SHABD_PAGE7_ID || options?.templateId === SHABD_PAGE6_ID || options?.templateId === SHABD_PAGE5_ID || options?.templateId === SHABD_PAGE4_ID || options?.templateId === SHABD_PAGE3_ID || options?.templateId === SHABD_PAGE2_ID || options?.templateId === BHOPAL_PAGE2_ID || options?.templateId === SWADESH_PAGE3_ID || options?.templateId === SWADESH_PAGE4_ID || options?.templateId === SWADESH_PAGE5_ID || options?.templateId === SWADESH_PAGE6_ID || options?.templateId === SWADESH_PAGE1_ID || options?.templateId === SWADESH_PAGE8_ID || options?.templateId === SWADESH_PAGE7_ID || reserveAkhandEditorialImageFields || isBatchEditorialPage
         ? ""
         : assignedArticles.find((a: NewswireStory) => a.imageUrl)?.imageUrl ?? "";
       const effectiveImageUrls = assignedArticles.map((a: NewswireStory, index: number) =>
+        // An intentionally empty frame must not borrow another article's photo.
+        reserveImageFrameForSlot(index) && !a.imageUrl ? "" :
         (isBatchEditorialPage
           ? (isEditorialAuthorSlot(layoutSlots[index]?.storyNumber, options?.templateId) ? a.imageUrl : "")
           : a.imageUrl) ||
@@ -5208,6 +5981,16 @@ export const useEditorStore = create<EditorStore>((set, get) => ({
           .map((asset: any) => [asset.source as string, asset.id]),
       );
 
+      if (options?.sandboxRuntime) {
+        for (const { element, source } of decorationSources(options.sandboxRuntime)) {
+          const decoration = createStoryFrame({ id: `${state.activePageId}-artwork-${element.id}`, ...element.bounds,
+            imageEnabled: true, imageHeightMode: "fixed", imageHeight: element.bounds.height,
+            articleData: artworkData(cloneArticleData(prototypeArticle), source) });
+          decoration.role = "advertisement" as StoryFrame["role"];
+          decoration.compositionSettings = { ...decoration.compositionSettings, sandboxArtworkLayer: element.zIndex };
+          (resolvedCustomStories ??= []).push(decoration);
+        }
+      }
       if (resolvedCustomStories) {
         newStories.push(...resolvedCustomStories);
         // Create synthetic assets for custom stories (Ads)
@@ -5245,11 +6028,31 @@ export const useEditorStore = create<EditorStore>((set, get) => ({
         newStories,
         state.activePageId,
       );
+      /* Which page this generate is for. urduLayoutByPage is keyed on the page
+         NUMBER rather than the page id so the PDF export, which walks pages by
+         number, can look it up without resolving ids. */
+      const activePageNumber =
+        syncedDocument.pages.find((candidate) => candidate.id === state.activePageId)?.pageNumber ?? 1;
       const nextDocument = {
         ...syncedDocument,
         settings: {
           ...syncedDocument.settings,
           languageMode,
+          // Persisted so a reloaded page stays Urdu; false for every other
+          // publisher, which is every publisher but cliffdemo1.
+          urduMode: options?.urduMode === true,
+          /* The Urdu layout picked for THIS page, kept per page number rather
+             than per document: an edition is generated a page at a time, so a
+             single document-level value would make the last generate retag
+             every other page. A page with no entry here falls back to
+             pickUrduLayoutId's rotation, which is what an untouched page
+             should do. */
+          urduLayoutByPage: options?.urduLayoutId
+            ? {
+                ...(syncedDocument.settings?.urduLayoutByPage ?? {}),
+                [activePageNumber]: options.urduLayoutId,
+              }
+            : syncedDocument.settings?.urduLayoutByPage,
           bylineName,
         },
         stories: Object.fromEntries(
@@ -5267,7 +6070,7 @@ export const useEditorStore = create<EditorStore>((set, get) => ({
             const assetId = imageUrl ? assetIdsByUrl.get(imageUrl) ?? null : null;
             const hasValidImage = Boolean(assetId);
             const allowReservedImageFrame =
-              options?.templateId === AKHAND_EDITORIAL_5A_TEMPLATE_ID &&
+              (options?.templateId === AKHAND_EDITORIAL_5A_TEMPLATE_ID || reserveImageFrameForSlot(storyIndex)) &&
               Boolean(storyFrame?.imageEnabled);
 
             return [
@@ -5332,10 +6135,58 @@ export const useEditorStore = create<EditorStore>((set, get) => ({
             : activePageType === "front"
               ? "city"
               : null;
-      const typedDocument = nextPageType
+      let typedDocument = nextPageType
         ? updatePageProperties(nextDocument, state.activePageId, { pageType: nextPageType })
         : nextDocument;
-      const importMessage =
+      if (options?.sandboxRuntime) {
+        typedDocument = { ...typedDocument, pages: typedDocument.pages.map(page => page.id === state.activePageId
+          ? { ...page, masterPage: { ...options.sandboxRuntime!.pageMaster } } : page) };
+      } else if (options?.templateId === CLIFF_DUAL_SECTION_ID) {
+        typedDocument = { ...typedDocument, pages: typedDocument.pages.map(page => page.id === state.activePageId
+          ? { ...page, masterPage: { ...CLIFF_DUAL_SECTION_MASTER, contentY: layoutBounds.y / 72, contentHeight: layoutBounds.height / 72, headerHeight: Math.max(54, options.insideHeaderHeightOverridePt || 0) / 72 }, pageType: "city" as const, sectionName: cliffCategories![0] } : page) };
+      } else if (options?.templateId === SWADESH_PLAIN_NINE_ID) {
+        typedDocument = { ...typedDocument, pages: typedDocument.pages.map(page => page.id === state.activePageId ? { ...page, masterPage: { ...SWADESH_PLAIN_NINE_MASTER }, pageType: "city" as const } : page) };
+      } else if (options?.templateId === SWADESH_PAGE4_ID) {
+        typedDocument = { ...typedDocument, pages: typedDocument.pages.map(page => page.id === state.activePageId ? { ...page, masterPage: { ...SWADESH_PAGE4_MASTER }, pageType: "city" as const } : page) };
+      } else if (options?.templateId === SWADESH_PAGE1_ID) {
+        typedDocument = { ...typedDocument, pages: typedDocument.pages.map(page => page.id === state.activePageId ? { ...page, masterPage: { ...SWADESH_PAGE1_MASTER }, pageType: "front" as const } : page) };
+      } else if (options?.templateId === SHABD_PAGE2_ID) {
+        typedDocument = { ...typedDocument, pages: typedDocument.pages.map(page => page.id === state.activePageId ? { ...page, masterPage: { ...SHABD_PAGE2_MASTER }, pageType: "city" as const } : page) };
+      } else if (options?.templateId === SHABD_PAGE3_ID) {
+        typedDocument = { ...typedDocument, pages: typedDocument.pages.map(page => page.id === state.activePageId ? { ...page, masterPage: { ...SHABD_PAGE3_MASTER }, pageType: "city" as const } : page) };
+      } else if (options?.templateId === SHABD_PAGE4_ID) {
+        typedDocument = { ...typedDocument, pages: typedDocument.pages.map(page => page.id === state.activePageId ? { ...page, masterPage: { ...SHABD_PAGE4_MASTER }, pageType: "city" as const } : page) };
+      } else if (options?.templateId === SHABD_PAGE5_ID) {
+        typedDocument = { ...typedDocument, pages: typedDocument.pages.map(page => page.id === state.activePageId ? { ...page, masterPage: { ...SHABD_PAGE5_MASTER }, pageType: "city" as const } : page) };
+      } else if (options?.templateId === SHABD_PAGE6_ID) {
+        typedDocument = { ...typedDocument, pages: typedDocument.pages.map(page => page.id === state.activePageId ? { ...page, masterPage: { ...SHABD_PAGE6_MASTER }, pageType: "city" as const } : page) };
+      } else if (options?.templateId === SHABD_PAGE7_ID) {
+        typedDocument = { ...typedDocument, pages: typedDocument.pages.map(page => page.id === state.activePageId ? { ...page, masterPage: { ...SHABD_PAGE7_MASTER }, pageType: "city" as const } : page) };
+      } else if (options?.templateId === SHABD_PAGE8_ID) {
+        typedDocument = { ...typedDocument, pages: typedDocument.pages.map(page => page.id === state.activePageId ? { ...page, masterPage: { ...SHABD_PAGE8_MASTER }, pageType: "city" as const } : page) };
+      } else if (options?.templateId === SHABD_PAGE1_ID) {
+        typedDocument = { ...typedDocument, pages: typedDocument.pages.map(page => page.id === state.activePageId ? { ...page, masterPage: { ...SHABD_PAGE1_MASTER }, pageType: "front" as const } : page) };
+      } else if (options?.templateId === SWADESH_PAGE8_ID) {
+        typedDocument = { ...typedDocument, pages: typedDocument.pages.map(page => page.id === state.activePageId ? { ...page, masterPage: { ...SWADESH_PAGE8_MASTER }, pageType: "city" as const } : page) };
+      } else if (options?.templateId === SWADESH_PAGE7_ID) {
+        typedDocument = { ...typedDocument, pages: typedDocument.pages.map(page => page.id === state.activePageId ? { ...page, masterPage: { ...SWADESH_PAGE7_MASTER }, pageType: "city" as const } : page) };
+      } else if (options?.templateId === SWADESH_PAGE6_ID) {
+        typedDocument = { ...typedDocument, pages: typedDocument.pages.map(page => page.id === state.activePageId ? { ...page, masterPage: { ...SWADESH_PAGE6_MASTER }, pageType: "city" as const } : page) };
+      } else if (options?.templateId === SWADESH_PAGE5_ID) {
+        typedDocument = { ...typedDocument, pages: typedDocument.pages.map(page => page.id === state.activePageId ? { ...page, masterPage: { ...SWADESH_PAGE5_MASTER }, pageType: "city" as const } : page) };
+      } else if (options?.templateId === SWADESH_PAGE3_ID) {
+        typedDocument = { ...typedDocument, pages: typedDocument.pages.map(page => page.id === state.activePageId
+          ? { ...page, masterPage: { ...SWADESH_PAGE3_MASTER }, pageType: "city" as const } : page) };
+      } else if (options?.templateId === BHOPAL_PAGE2_ID) {
+        typedDocument = { ...typedDocument, pages: typedDocument.pages.map(page => page.id === state.activePageId
+          ? { ...page, masterPage: { ...BHOPAL_PAGE2_MASTER }, pageType: "city" as const }
+          : page) };
+      } else if ([CLIFF_DUAL_SECTION_MASTER.id, SWADESH_PLAIN_NINE_MASTER.id, SHABD_PAGE1_MASTER.id, SHABD_PAGE8_MASTER.id, SHABD_PAGE7_MASTER.id, SHABD_PAGE6_MASTER.id, SHABD_PAGE5_MASTER.id, SHABD_PAGE4_MASTER.id, SHABD_PAGE3_MASTER.id, SHABD_PAGE2_MASTER.id, BHOPAL_PAGE2_MASTER.id, SWADESH_PAGE3_MASTER.id, SWADESH_PAGE4_MASTER.id, SWADESH_PAGE5_MASTER.id, SWADESH_PAGE6_MASTER.id, SWADESH_PAGE7_MASTER.id, SWADESH_PAGE8_MASTER.id, SWADESH_PAGE1_MASTER.id].includes(typedDocument.pages.find(page => page.id === state.activePageId)?.masterPage.id || "")) {
+        // Switching away from the new layout restores the pre-existing sheet.
+        typedDocument = { ...typedDocument, pages: typedDocument.pages.map(page => page.id === state.activePageId
+          ? { ...page, masterPage: { ...DEFAULT_PAGE_MASTER } } : page) };
+      }
+      const importMessage = options?.templateId === SWADESH_PAGE4_ID ? "Loaded 6 news articles and the dated Panchang/horoscope rail" :
         options?.pageKind === "editorial"
           ? `Loaded ${importCount} Editorial stor${importCount === 1 ? "y" : "ies"}`
           : `Loaded ${importCount} ${category} article${importCount === 1 ? "" : "s"} (${classified.map((c) => c.sizeClass).join(", ")})`;
@@ -5367,6 +6218,11 @@ export const useEditorStore = create<EditorStore>((set, get) => ({
 
       if (story.locked) {
         return { placementWarning: "Locked story cannot be replaced" };
+      }
+
+      const cliffSectionReplacement = story.compositionSettings.editorialTemplateId === CLIFF_DUAL_SECTION_ID;
+      if (cliffSectionReplacement && article.category.trim().toLowerCase() !== story.compositionSettings.cliffSectionCategory?.toLowerCase()) {
+        return { placementWarning: `Choose a ${story.compositionSettings.cliffSectionCategory} article for this section.` };
       }
 
       const languageMode = options.languageMode ?? state.document.settings.languageMode ?? "hindi";
@@ -5402,6 +6258,12 @@ export const useEditorStore = create<EditorStore>((set, get) => ({
         };
       }
 
+      const referenceReplacement = isReferenceTemplate(story.compositionSettings.editorialTemplateId) ? adaptReferenceReplacement(story, article, articleData, language) : null;
+      if (referenceReplacement) articleData = referenceReplacement.articleData;
+      if (cliffSectionReplacement) articleData = { ...articleData, columnCount: story.articleData.columnCount,
+        kicker: { ...articleData.kicker, enabled: false }, strap: { ...articleData.strap, enabled: false },
+        caption: { ...articleData.caption, enabled: false }, inlineSubheadingEnabled: false };
+      const replacementImageEnabled = cliffSectionReplacement ? Boolean(article.imageUrl?.trim()) : referenceReplacement?.imageEnabled ?? story.imageEnabled;
       const previousStoryObjects = state.document.stories;
       const previousSelectedStoryObject = previousStoryObjects[storyId];
       const previousSelectedPhotoAsset = previousSelectedStoryObject?.photo
@@ -5423,7 +6285,7 @@ export const useEditorStore = create<EditorStore>((set, get) => ({
             asset.thumbnailUrl === replacementImageUrl,
           )
         : null;
-      const imageAsset = story.imageEnabled && replacementImageUrl && !existingAsset
+      const imageAsset = replacementImageEnabled && replacementImageUrl && !existingAsset
         ? createNewswireImageAsset(
             article,
             state.stories.findIndex((candidate) => candidate.id === storyId),
@@ -5432,7 +6294,7 @@ export const useEditorStore = create<EditorStore>((set, get) => ({
         : null;
       const assetId = replacementImageUrl
         ? existingAsset?.id ?? imageAsset?.id ?? previousSelectedStoryObject?.photo ?? null
-        : previousSelectedStoryObject?.photo ?? null;
+        : referenceReplacement || cliffSectionReplacement ? null : previousSelectedStoryObject?.photo ?? null;
       const nextStories = updateStory(state.stories, storyId, (currentStory) =>
         markStoryDirty(
           {
@@ -5441,6 +6303,9 @@ export const useEditorStore = create<EditorStore>((set, get) => ({
             category: article.category || currentStory.category,
             status: "edited",
             contentLanguage: language,
+            ...(referenceReplacement ? { imageEnabled: replacementImageEnabled, imageHeight: referenceReplacement.imageHeight } : {}),
+            ...(cliffSectionReplacement ? { imageEnabled: replacementImageEnabled,
+              imageHeight: replacementImageEnabled ? currentStory.imageHeight || prepareCliffDualSectionStory(currentStory, true).imageHeight : 0 } : {}),
             articleData,
           },
           {
@@ -5488,7 +6353,7 @@ export const useEditorStore = create<EditorStore>((set, get) => ({
             {
               ...storyObject,
               photo: assetId,
-              imageSettings: replacementUsesNewImage
+              imageSettings: referenceReplacement ? { ...storyObject.imageSettings, imageEnabled: Boolean(assetId) && replacementImageEnabled } : replacementUsesNewImage
                 ? {
                     ...storyObject.imageSettings,
                     imageEnabled: Boolean(assetId) && storyObject.imageSettings.imageEnabled,
@@ -6007,6 +6872,12 @@ export const useEditorStore = create<EditorStore>((set, get) => ({
         frameId,
       });
 
+      const current = state.stories.find(story => story.id === storyId);
+      if (current && isReferenceTemplate(current.compositionSettings.editorialTemplateId)) {
+        const stories = updateStory(state.stories, storyId, story => ({ ...markStoryDirty(story, { imageDirty: true, compositionDirty: true, renderDirty: true }), imageEnabled: true,
+          articleData: recordReferenceEdit(story, "image", "imageEnabled", true), sourceWidth: asset.width ?? story.sourceWidth, sourceHeight: asset.height ?? story.sourceHeight }));
+        return { ...withSyncedDocument(document, stories), placementWarning: "Image replaced" };
+      }
       return {
         document,
         placementWarning: "Image replaced",
@@ -6161,13 +7032,14 @@ export const useEditorStore = create<EditorStore>((set, get) => ({
 
       const selectedStory = state.stories.find((story) => story.id === state.selectedStoryId);
 
-      if (!selectedStory || valuesEqual(selectedStory.articleData[key], value)) {
+      const semanticPatch=selectedStory?nativeTextOverride(selectedStory,key,value):{};
+      if (!selectedStory || valuesEqual(selectedStory.articleData[key], value)&&!semanticPatch.compositionSettings) {
         return state;
       }
 
       const nextStories = updateStory(state.stories, state.selectedStoryId, (story) => {
         const nextArticleData = {
-          ...story.articleData,
+          ...recordReferenceEdit(story, "data", String(key), value),
           [key]: value,
         };
 
@@ -6176,10 +7048,12 @@ export const useEditorStore = create<EditorStore>((set, get) => ({
             content: value as ArticleData["body"],
             existing: story.articleData.bodyParagraphs,
           });
+          if (nextArticleData.referenceEdits) nextArticleData.referenceEdits = { ...nextArticleData.referenceEdits, bodyParagraphs: structuredClone(nextArticleData.bodyParagraphs) };
         }
 
         return {
           ...markStoryDirty(story, getArticleDataChangeDirtyFlags(key, story.articleData[key], value)),
+          ...semanticPatch,
           articleData: nextArticleData,
         };
       });
@@ -6188,6 +7062,15 @@ export const useEditorStore = create<EditorStore>((set, get) => ({
         ...withSyncedDocument(state.document, nextStories),
       };
     }),
+
+  applySwadeshPage4Horoscope: (expectedCopy, payload) => set((state) => {
+    const railStory = state.stories.find(story => story.compositionSettings.editorialTemplateId === SWADESH_PAGE4_ID && story.templateStoryNumber === 7);
+    const copy = railStory?.articleData.swadeshPage4;
+    if (!railStory || !copy?.rail || JSON.stringify(copy) !== expectedCopy) return state;
+    const rail = applyPage4DailyHoroscope(copy.rail, payload);
+    const next = state.stories.map(story => story.id === railStory.id ? { ...markStoryDirty(story, { textDirty: true, compositionDirty: true, renderDirty: true }), articleData: { ...story.articleData, swadeshPage4: { ...copy, rail } } } : story);
+    return withSyncedDocument(state.document, next, state.activePageId);
+  }),
 
   updateSelectedStoryPriority: (priority) =>
     set((state) => {
@@ -6561,8 +7444,35 @@ export const useEditorStore = create<EditorStore>((set, get) => ({
             compositionDirty: true,
             renderDirty: true,
           }),
+          articleData: recordReferenceEdit(story, "image", String(key), value),
           [key]: value,
         }));
+
+      return {
+        ...withSyncedDocument(state.document, nextStories),
+      };
+    }),
+
+  updateStoryImageCrop: (storyId, crop) =>
+    set((state) => {
+      const story = state.stories.find((item) => item.id === storyId);
+      if (!story) {
+        return state;
+      }
+      const nextCrop = { ...(story.imageCrop ?? defaultImageCropSettings), ...crop };
+      if (valuesEqual(story.imageCrop, nextCrop)) {
+        return state;
+      }
+      // Paint-only change: the incremental composer re-skins the cached layout
+      // for imageCrop instead of recomposing, so this is not compositionDirty.
+      const nextStories = updateStory(state.stories, storyId, (item) => ({
+        ...markStoryDirty(item, {
+          imageDirty: true,
+          renderDirty: true,
+        }),
+        articleData: recordReferenceEdit(item, "image", "imageCrop", nextCrop),
+        imageCrop: nextCrop,
+      }));
 
       return {
         ...withSyncedDocument(state.document, nextStories),
@@ -6577,7 +7487,9 @@ export const useEditorStore = create<EditorStore>((set, get) => ({
 
       const selectedStory = state.stories.find((story) => story.id === state.selectedStoryId);
 
-      if (!selectedStory || valuesEqual(selectedStory[key], value)) {
+      const sizeKind = key === "headlineFontSize" ? "headline" : key === "subheadlineFontSize" ? "subheadline" : key === "bodyFontSize" ? "body" : null;
+      if (sizeKind && (typeof value !== "number" || !Number.isFinite(value) || value < 1 || value > 200)) return state;
+      if (!selectedStory || (valuesEqual(selectedStory[key], value) && (!sizeKind || selectedStory.fontSizeOverrides?.[sizeKind] === value))) {
         return state;
       }
 
@@ -6588,6 +7500,8 @@ export const useEditorStore = create<EditorStore>((set, get) => ({
             compositionDirty: true,
             renderDirty: true,
           }),
+          articleData: recordReferenceEdit(story, "type", String(key), value),
+          ...(sizeKind ? { fontSizeOverrides: { ...story.fontSizeOverrides, [sizeKind]: value as number } } : {}),
           [key]: value,
         };
 
@@ -6700,6 +7614,8 @@ export const useEditorStore = create<EditorStore>((set, get) => ({
       if (
         valuesEqual(
           {
+            headlineFontFamily: selectedStory.headlineFontFamily,
+            fontSizeOverrides: selectedStory.fontSizeOverrides,
             headlineFontSize: selectedStory.headlineFontSize,
             subheadlineFontSize: selectedStory.subheadlineFontSize,
             bodyFontSize: selectedStory.bodyFontSize,
@@ -6726,14 +7642,33 @@ export const useEditorStore = create<EditorStore>((set, get) => ({
         return state;
       }
 
-      const nextStories = updateStory(state.stories, state.selectedStoryId, (story) => ({
+      const nextStories = updateStory(state.stories, state.selectedStoryId, (story) => {
+        const edits = story.articleData.referenceEdits;
+        const fields = edits?.fields.filter(field => !field.startsWith("type.")) ?? [];
+        const hasContentEdits = edits && (fields.length > 0 || Object.entries(edits).some(
+          ([name, entry]) => !["version", "fields", "baseline"].includes(name) && entry !== undefined,
+        ));
+        return {
           ...markStoryDirty(story, {
             typographyDirty: true,
             compositionDirty: true,
             renderDirty: true,
           }),
           ...getDefaultStoryTypographySettings(story.priority),
-        }));
+          // Reference templates have their own measured defaults, captured
+          // before the first edit. Restore those without touching content edits.
+          ...(edits?.baseline?.type ?? (edits?.baseline ? {
+            headlineFontSize: edits.baseline.headlineFontSize,
+            subheadlineFontSize: edits.baseline.subheadlineFontSize,
+            bodyFontSize: edits.baseline.bodyFontSize,
+          } : {})),
+          headlineFontFamily: undefined,
+          fontSizeOverrides: undefined,
+          articleData: edits ? { ...story.articleData,
+            referenceEdits: hasContentEdits ? { ...edits, fields } : undefined,
+          } : story.articleData,
+        };
+      });
 
       return {
         ...withSyncedDocument(state.document, nextStories),
@@ -6861,6 +7796,47 @@ export const useEditorStore = create<EditorStore>((set, get) => ({
       );
     }),
 
+  setInsideHeaderHeight: (height) =>
+    set((state) => {
+      if (!Number.isFinite(height) || height <= 0) {
+        return state;
+      }
+
+      const headerSystem = normalizeHeaderSystemState(state.document.headerSystem, state.document.metadata, {
+        enableDefaultHeader: true,
+      });
+      const activeHeaderSetId = headerSystem.activeHeaderSetId;
+
+      if (!activeHeaderSetId) {
+        return state;
+      }
+
+      const headerSet = headerSystem.headerSets[activeHeaderSetId];
+      if (Math.abs(headerSet.inside.height - height) < 0.01) {
+        return state;
+      }
+
+      const nextDocument = {
+        ...state.document,
+        headerSystem: {
+          ...headerSystem,
+          headerSets: {
+            ...headerSystem.headerSets,
+            [activeHeaderSetId]: {
+              ...headerSet,
+              inside: {
+                ...headerSet.inside,
+                height,
+              },
+              updatedAt: new Date().toISOString(),
+            },
+          },
+        },
+      };
+
+      return commitHeaderDocumentChange("Inside header height updated", state.document, nextDocument);
+    }),
+
   // Seeds the inside header's accent colour from the publisher's one-time
   // theme_color setting (see PortalLaunchBootstrap.tsx) -- a starting point
   // only, same as setHeaderBannerImage above. Fully editable afterward
@@ -6978,6 +7954,40 @@ export const useEditorStore = create<EditorStore>((set, get) => ({
       };
 
       return commitHeaderDocumentChange("Front teaser auto-pick saved", state.document, nextDocument);
+    }),
+
+  setAbsoluteFrontTeaserSlots: (slots) =>
+    set((state) => {
+      const headerSystem = normalizeHeaderSystemState(state.document.headerSystem, state.document.metadata, {
+        enableDefaultHeader: true,
+      });
+      const activeHeaderSetId = headerSystem.activeHeaderSetId;
+
+      if (!activeHeaderSetId) {
+        return state;
+      }
+
+      const headerSet = headerSystem.headerSets[activeHeaderSetId];
+
+      const nextDocument = {
+        ...state.document,
+        headerSystem: {
+          ...headerSystem,
+          headerSets: {
+            ...headerSystem.headerSets,
+            [activeHeaderSetId]: {
+              ...headerSet,
+              front: {
+                ...headerSet.front,
+                absoluteTeaserSlots: slots,
+              },
+              updatedAt: new Date().toISOString(),
+            },
+          },
+        },
+      };
+
+      return commitHeaderDocumentChange("Absolute front teasers saved", state.document, nextDocument);
     }),
 
   setFrontHeaderLayout: (layout) =>
@@ -7320,9 +8330,11 @@ export const useEditorStore = create<EditorStore>((set, get) => ({
         };
       }
 
-      const activeContentBounds = getActiveContentBounds(state.document, state.activePageId);
+      const native = isReferenceTemplate(story.compositionSettings.editorialTemplateId);
+      if (native && position.x === story.x && position.y === story.y) return state;
+      const activeContentBounds = preserveNativeStoryBounds(getActiveContentBounds(state.document, state.activePageId), story);
       const nextPosition = clampStoryPositionToBounds(
-        snapPoint(position),
+        native ? position : snapPoint(position),
         {
           width: story.width,
           height: story.height,
@@ -7331,8 +8343,8 @@ export const useEditorStore = create<EditorStore>((set, get) => ({
       );
       const candidate = {
         ...story,
-        x: snapValue(nextPosition.x),
-        y: snapValue(nextPosition.y),
+        x: native ? nextPosition.x : snapValue(nextPosition.x),
+        y: native ? nextPosition.y : snapValue(nextPosition.y),
       };
 
       if (storyOverlapsAnother(state.stories, storyId, candidate)) {
@@ -7369,14 +8381,16 @@ export const useEditorStore = create<EditorStore>((set, get) => ({
         };
       }
 
-      const activeContentBounds = getActiveContentBounds(state.document, state.activePageId);
-      const nextGeometry = normalizeStoryGeometry(articleBox, activeContentBounds);
+      if (isReferenceTemplate(story.compositionSettings.editorialTemplateId) &&
+          articleBox.x === story.x && articleBox.y === story.y && articleBox.width === story.width && articleBox.height === story.height) return state;
+      const activeContentBounds = preserveNativeStoryBounds(getActiveContentBounds(state.document, state.activePageId), story);
+      const nextGeometry = normalizeStoryGeometry({ ...articleBox, compositionSettings: story.compositionSettings }, activeContentBounds);
       const candidate = {
         ...story,
         ...nextGeometry,
       };
 
-      if (state.smartLayout.enabled) {
+      if (state.smartLayout.enabled && !isReferenceTemplate(story.compositionSettings.editorialTemplateId)) {
         const layoutDiff = runLayoutKernelShadowResize({
           pageId: state.activePageId,
           pageBounds: PAGE_RECT,
@@ -7391,7 +8405,7 @@ export const useEditorStore = create<EditorStore>((set, get) => ({
             height: story.height,
           },
           requested: nextGeometry,
-          minSize: MIN_STORY_SIZE,
+          minSize: referenceMinimumSize(story),
           baselineGridSize: story.compositionSettings.baselineGridSize,
         });
         const commit = commitLayoutSolution({
@@ -7429,6 +8443,7 @@ export const useEditorStore = create<EditorStore>((set, get) => ({
             renderDirty: true,
           }),
           ...nextGeometry,
+          articleData: recordReferenceResize(currentStory),
         }));
 
       return {
@@ -7469,7 +8484,7 @@ export const useEditorStore = create<EditorStore>((set, get) => ({
       },
       handle,
       startPointer: pointer,
-      minSize: MIN_STORY_SIZE,
+      minSize: referenceMinimumSize(story),
       baselineGridSize: story.compositionSettings.baselineGridSize,
       commitContext: {
         stories: state.stories,
@@ -7586,7 +8601,7 @@ export const useEditorStore = create<EditorStore>((set, get) => ({
         height: articleBox.height,
       },
       startPointer: pointer,
-      minSize: MIN_STORY_SIZE,
+      minSize: referenceMinimumSize(story),
       baselineGridSize: story.compositionSettings.baselineGridSize,
       commitContext: {
         stories: state.stories,

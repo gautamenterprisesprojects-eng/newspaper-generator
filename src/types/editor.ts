@@ -33,7 +33,10 @@ export type EditorObjectType =
   | "pageFooter"
   | "pageNumber"
   | "advertisement"
-  | "editorName";
+  | "editorName"
+  | `referenceText:${number}`
+  | `referenceBody:${string}`
+  | `referenceImage:${string}`;
 
 export type EditorTextRange = {
   start: number;
@@ -155,6 +158,9 @@ export type HeadlineCandidateScore = {
 };
 
 export type StoryTypographySettings = {
+  /** Explicit editor choices; absent on existing/generated stories. */
+  headlineFontFamily?: string;
+  fontSizeOverrides?: Partial<Record<"headline" | "subheadline" | "body", number>>;
   headlineFontSize: number;
   subheadlineFontSize: number;
   bodyFontSize: number;
@@ -626,6 +632,8 @@ export type StoryFrame = ArticleBoxModel & {
   wrapTextOffset?: number;
   sourceWidth?: number;
   sourceHeight?: number;
+  headlineFontFamily?: string;
+  fontSizeOverrides?: StoryTypographySettings["fontSizeOverrides"];
   headlineFontSize: number;
   subheadlineFontSize: number;
   bodyFontSize: number;
@@ -659,12 +667,27 @@ export type StoryFrame = ArticleBoxModel & {
 };
 
 export type ArticleData = {
+  referenceEdits?: import("@/engines/ReferenceEditing/ReferenceEditingTypes").ReferenceEdits;
+  swadeshPage4?: import("@/engines/SwadeshPage4/SwadeshPage4Story").SwadeshPage4Copy;
+  /** Editable supporting copy used only by the measured Swadesh page-3 layout. */
+  swadeshPage3?: import("@/engines/SwadeshPage3/SwadeshPage3Story").SwadeshPage3Copy;
+  swadeshPage5?: import("@/engines/SwadeshPage5/SwadeshPage5Story").SwadeshPage5Copy;
+  swadeshPage6?: import("@/engines/SwadeshPage6/SwadeshPage6Story").SwadeshPage6Copy;
+  swadeshPage1?: import("@/engines/SwadeshPage1/SwadeshPage1Story").SwadeshPage1Copy;
+  swadeshPage8?: import("@/engines/SwadeshPage8/SwadeshPage8Story").SwadeshPage8Copy;
+  swadeshPage7?: import("@/engines/SwadeshPage7/SwadeshPage7Story").SwadeshPage7Copy;
   kicker: EditorialInlineLabelData;
   strap: EditorialInlineLabelData;
   headline: RichTextContent;
   subheadline: RichTextContent;
   subheadlineBanner: SubheadlineBannerStyle;
   summaryBullets?: string[];
+  skyboxTeaser?: {
+    category: string;
+    headline: string;
+    subheadline?: string;
+    pageNumber?: number;
+  };
   inlineSubheadingEnabled?: boolean;
   /**
    * Opts this story into the narrow-column badge treatment (kicker rendered as
@@ -675,8 +698,6 @@ export type ArticleData = {
   badgeKickerEnabled?: boolean;
   inlineSubheadingColor?: string;
   author: string;
-  /** NMS cliffdemo3 export only; absent from every manual/newswire workflow. */
-  nmsReporterNameAboveByline?: string;
   /**
    * Editorial-page author block: the writer's portrait and the short summary
    * printed under their name.
@@ -686,6 +707,7 @@ export type ArticleData = {
    */
   editorPortraitUrl?: string;
   editorSummary?: string;
+  nmsReporterNameAboveByline?: string;
   letterAuthor?: string;
   letterLocation?: string;
   letterEmail?: string;
@@ -912,6 +934,9 @@ export type EditorialPageArticleStyle = {
 };
 
 export type ArticleCompositionSettings = {
+  /** Validated custom-layout inputs. Absent on all existing native layouts. */
+  sandbox?: import("@/lib/sandbox/types").SandboxCompositionInput;
+  sandboxArtworkLayer?: number;
   showRegionDebug: boolean;
   bodyRendererMode?: "line" | "segmented";
   headlineScale: number;
@@ -1035,6 +1060,8 @@ export type ArticleCompositionSettings = {
   editorialPageStyle?: EditorialPageArticleStyle;
   /** The concrete editorial template driving template-specific page furniture. */
   editorialTemplateId?: string;
+  /** Category for this story's section in the optional Cliff two-category layout. */
+  cliffSectionCategory?: string;
   /** Dynamic image balancing configuration. */
   dynamicImageBalancing?: Partial<{
     enabled: boolean;
@@ -1074,6 +1101,8 @@ export type EditorState = {
 };
 
 export type ArticleTextStyle = {
+  referenceHorizontalScale?: number;
+  referenceVerticalScale?: number;
   fill: string;
   backgroundColor?: string;
   opacity?: number;
@@ -1089,6 +1118,11 @@ export type ArticleTextStyle = {
 };
 
 export type ArticleLayoutTextBlock = Point & {
+  /** Resolved Sandbox paint only; never participates in text-frame alignment. */
+  sandboxBackground?: {bounds:ArticleBoxModel;fill:string;opacity:number;radius:number;clip?:ArticleBoxModel&{radius:number}};
+  sandboxSemanticId?: string;
+  referenceLineBudget?: number;
+  referenceLineAdvance?: number;
   width: number;
   text: string;
   wrappedLines: string[];
@@ -1106,6 +1140,10 @@ export type ArticleLayoutTextBlock = Point & {
 export type BylineLayout = ArticleLayoutTextBlock;
 
 export type ArticleLayoutTextLine = Point & {
+  /** Opt-in Sandbox region scale; ordinary article lines keep native behavior. */
+  sandboxTextScaleX?: number;
+  referenceEdited?: boolean;
+  referenceFitHeight?: boolean;
   width: number;
   height: number;
   text: string;
@@ -1124,6 +1162,8 @@ export type ArticleLayoutTextLine = Point & {
 };
 
 export type ArticleLayoutTextSegment = Point & {
+  sandboxBylineDot?: boolean;
+  referenceWordStart?: boolean;
   width: number;
   height: number;
   text: string;
@@ -1153,6 +1193,11 @@ export type DropCapLayout = Point &
 
 export type FactBoxLayout = Point &
   Size & {
+    /** Optional Sandbox bulletin decoration; existing fact boxes keep their defaults. */
+    sandboxBulletin?: boolean;
+    bulletinMarks?: Array<{shape:"disc"|"square"|"diamond"|"dash";x:number;y:number;size:number;color:string;opacity:number}>;
+    fillOpacity?: number;
+    dividers?: Array<{x:number;y:number;width:number;height:number;color:string}>;
     headline: ArticleLayoutTextBlock;
     bullets: ArticleLayoutTextBlock[];
     fill: string;
@@ -1226,6 +1271,7 @@ export type ArticleLayoutRegion = Point &
     stroke?: string;
     strokeWidth?: number;
     shapeType?: StoryImageShapeType;
+    sandboxShape?: import("@/lib/sandbox/shapeGeometry").SandboxShape;
     shapePoints?: StoryImageShapePoint[];
     crop?: StoryImageCropSettings;
     label?: ArticleLayoutTextBlock;
@@ -1246,6 +1292,10 @@ export type ArticleLayoutRegion = Point &
 
 export type ArticleLayoutBodyColumn = Point &
   Size & {
+    style?: ArticleTextStyle;
+    referenceStreamKey?: string;
+    referenceFrameStyle?: ObjectContainerStyle;
+    referenceFrameBounds?: { x: number; y: number; width: number; height: number };
     id: string;
     columnIndex: number;
     capacity: number;
@@ -1258,6 +1308,7 @@ export type ArticleLayoutBodyColumn = Point &
   };
 
 export type ArticleLayoutBodyRegion = ArticleLayoutRegion & {
+  fillOpacity?: number;
   text: string;
   wrappedLines: string[];
   lineCount: number;
@@ -1378,6 +1429,32 @@ export type ArticleDecorativeDivider = {
 };
 
 export type ArticleLayout = {
+  sandboxBodyBackground?: NonNullable<ArticleLayoutTextBlock["sandboxBackground"]>;
+  semanticTransparentPaper?: boolean;
+  semanticInsets?: {id:string;frame:ArticleBoxModel;layout:ArticleLayout;sourceStoryId:string;missingSummary?:boolean}[];
+  semanticOutlines?: ArticleLayoutRegion[];
+  referenceMainContent?: import("@/types/RichText").RichTextContent;
+  referenceBodyStreams?: import("@/engines/ReferenceEditing/ReferenceEditingTypes").ReferenceBodyStream[];
+  referenceMainImage?: import("@/engines/ReferenceEditing/ReferenceEditingTypes").ReferenceImagePart;
+  referenceImageParts?: import("@/engines/ReferenceEditing/ReferenceEditingTypes").ReferenceImagePart[];
+  referenceImageOverrides?: import("@/engines/ReferenceEditing/ReferenceEditingTypes").ReferenceImagePart[];
+  swadeshPage4?: { slotNumber: number; textBlocks: ArticleLayoutTextBlock[]; portraits: Array<ArticleBoxModel & { key: string; source: string }> };
+  swadeshPage3?: { slotNumber: number; textBlocks: ArticleLayoutTextBlock[] };
+  swadeshPage5?: { slotNumber: number; textBlocks: ArticleLayoutTextBlock[] };
+  swadeshPage1?: { slotNumber: number; textBlocks: ArticleLayoutTextBlock[]; pictures: Array<{key:string;source:string;x:number;y:number;width:number;height:number}> };
+  shabdPage2?: { slotNumber: number; hasSubheadline: boolean };
+  shabdPage3?: { slotNumber: number; hasSubheadline: boolean; textBlocks: ArticleLayoutTextBlock[] };
+  shabdPage4?: { slotNumber: number; hasSubheadline: boolean; textBlocks: ArticleLayoutTextBlock[] };
+  shabdPage5?: { slotNumber: number; hasSubheadline: boolean; textBlocks: ArticleLayoutTextBlock[]; overlayPanels: { x: number; y: number; width: number; height: number }[] };
+  shabdPage6?: { slotNumber: number; hasSubheadline: boolean; textBlocks: ArticleLayoutTextBlock[]; insetImage: ArticleLayout["image"] };
+  shabdPage7?: { slotNumber: number; hasSubheadline: boolean; textBlocks: ArticleLayoutTextBlock[]; overlayPanels: { x: number; y: number; width: number; height: number }[] };
+  shabdPage8?: { slotNumber: number; hasSubheadline: boolean; textBlocks: ArticleLayoutTextBlock[]; overlayPanels: { x: number; y: number; width: number; height: number }[] };
+  shabdPage1?: { slotNumber: number; hasSubheadline: boolean; textBlocks: ArticleLayoutTextBlock[]; overlayPanels: { x: number; y: number; width: number; height: number }[]; insetImage: ArticleLayout["image"] };
+  swadeshPage8?: { slotNumber: number; textBlocks: ArticleLayoutTextBlock[] };
+  swadeshPage7?: { slotNumber: number; textBlocks: ArticleLayoutTextBlock[] };
+  swadeshPage6?: { slotNumber: number; textBlocks: ArticleLayoutTextBlock[]; portraits: Array<{ x: number; y: number; width: number; height: number; key: string; source: string }> };
+  /** Only the new Bhopal page-2 layout uses this artwork/composition path. */
+  bhopalPage2?: { slotNumber: number; portrait?: ArticleBoxModel; portraitSource?: string };
   kicker: EditorialLabelLayout | null;
   strap: EditorialLabelLayout | null;
   headline: ArticleLayoutTextBlock;

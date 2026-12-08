@@ -1,3 +1,7 @@
+import {continuousBodyRegions} from "@/lib/sandbox/continuousBodyRegions";
+import { isCompactEnglishIndianInsidePage } from "@/engines/TemplateLayout/EnglishIndianInsidePolicy";
+import { CLIFF_DUAL_SECTION_ID, decorateCliffSection, fitCliffDualSectionHeadline, fitCliffCenteredHeadlinePair } from "@/engines/TemplateLayout/CliffDualSection";
+import { finishReferenceComposition, referenceBaseBox } from "@/engines/ReferenceEditing/ReferenceEditingComposition";
 import {
   createBaselineGrid,
   createBaselineTextMetrics,
@@ -31,6 +35,7 @@ import { composeFactBox } from "@/engines/FactBoxEngine/FactBoxEngine";
 import { getNewspaperFontStack, resolveNewspaperCanvasFontStyle, selectNewspaperHeadlineFont } from "@/engines/FontManager/FontManagerEngine";
 import { getNmsExportRecipe } from "@/lib/nms/cliffDemo3ManualRecipe";
 import { getHyphenationJustificationSettings } from "@/engines/HyphenationJustification/HyphenationJustificationTypes";
+import {composeNativeSemanticFrame} from "@/lib/sandbox/nativeSemanticFrame";
 import { placeImage } from "@/engines/ImagePlacement/ImagePlacementEngine";
 import { computeImageCoverCrop } from "@/engines/ImagePlacement/computeImageCoverCrop";
 import { balanceArticleImage } from "@/engines/ImagePlacement/DynamicImageBalancer";
@@ -230,10 +235,6 @@ const DEFAULT_SELECTIVE_DIVIDER_RATIO = 1 / 3;
 const BYLINE_DOT_COLOR = "#b42318";
 const BYLINE_DIVIDER_GAP = 1.5;
 const BYLINE_DIVIDER_TO_BODY = 5;
-const NMS_REPORTER_BYLINE_LINE_HEIGHT = 1.25;
-// The divider is rounded to a whole-point Y coordinate. Reserve an extra half
-// point so compact measured layouts still retain a full 5pt to the body row.
-const NMS_BYLINE_DIVIDER_TO_BODY = 5.5;
 
 type ArticleFitOverrides = Partial<EditorialFitCandidateSettings> & {
   imageHeightMode?: "auto" | "fixed";
@@ -270,8 +271,68 @@ const stripLeadingBodySeparatorsFromRichText = (content: RichTextContent): RichT
 const applyOpticalTypographyToLayout = (
   layout: ArticleLayout,
   compositionSettings: ArticleCompositionSettings,
+  constrainEnglishInsideBody = false,
 ) => {
   const optical = applyOpticalTypography(layout, compositionSettings.opticalTypography ?? true).layout;
+
+  if (constrainEnglishInsideBody) {
+    // Keep body punctuation inside the measure. Headings, bylines and captions
+    // retain their optical margins. Apply the inset after fitting so no photo,
+    // line break, sentence ending or page-wide body baseline can move.
+    return balanceEnglishBylineClearance({
+      ...optical,
+      body: {
+        ...layout.body,
+        columns: layout.body.columns.map(column => ({
+          ...column,
+          lines: column.lines.map(line => {
+            const inset = Math.min(2, Math.max(0, (column.width - 1) / 2));
+            const left = Math.max(line.x, column.x + inset);
+            const right = Math.min(line.x + line.width, column.x + column.width - inset);
+            const width = Math.max(1, right - left);
+            if (!line.segments?.length) return { ...line, x: left, width };
+
+            const segments = line.segments;
+            const wordWidth = segments.reduce((sum, segment) => sum + segment.width, 0);
+            const minimumGap = line.style.fontSize * 0.12;
+            const gaps = segments.slice(1).map((segment, index) =>
+              Math.max(minimumGap, segment.x - segments[index].x - segments[index].width));
+            const gapWidth = gaps.reduce((sum, gap) => sum + gap, 0);
+            const justified = line.style.align === "justify" && line.justify;
+            const naturalWidth = wordWidth + gapWidth;
+            const targetWidth = justified ? width : Math.min(width, naturalWidth);
+            // Reduce spaces without letting words touch. Condense glyphs only
+            // when the words plus their minimum readable gaps exceed the
+            // safe measure; both renderers honour the segment width bound.
+            const minimumGapWidth = Math.min(targetWidth / 2, minimumGap * gaps.length);
+            const wordBudget = Math.max(0, targetWidth - minimumGapWidth);
+            const wordScale = wordWidth > wordBudget && wordWidth > 0 ? wordBudget / wordWidth : 1;
+            const baseGap = gaps.length ? minimumGapWidth / gaps.length : 0;
+            const remainingGapWidth = Math.max(0, targetWidth - wordWidth * wordScale - minimumGapWidth);
+            const gapSlack = gaps.reduce((sum, gap) => sum + Math.max(0, gap - baseGap), 0);
+            const fittedGaps = gaps.map(gap => baseGap + (gapSlack > 0
+              ? Math.max(0, gap - baseGap) * remainingGapWidth / gapSlack
+              : remainingGapWidth / gaps.length));
+            const alignmentOffset = line.style.align === "right" ? width - targetWidth
+              : line.style.align === "center" ? (width - targetWidth) / 2 : 0;
+            let cursor = left + alignmentOffset;
+            return {
+              ...line, x: left, width,
+              segments: segments.map((segment, index) => {
+                const segmentWidth = segment.width * wordScale;
+                const result = {
+                  ...segment, x: cursor, width: segmentWidth, constrainWidth: true,
+                  ...(segment.renderedWidth !== undefined ? { renderedWidth: segmentWidth } : {}),
+                };
+                cursor += segmentWidth + (fittedGaps[index] ?? 0);
+                return result;
+              }),
+            };
+          }),
+        })),
+      },
+    }, compositionSettings);
+  }
 
   if (!compositionSettings.suppressBodySegments) {
     return optical;
@@ -453,6 +514,39 @@ const intersectRegion = (
   };
 };
 
+import { BHOPAL_PAGE2_ID } from "@/engines/BhopalPage2/BhopalPage2Geometry";
+import { composeBhopalPage2 } from "@/engines/BhopalPage2/composeBhopalPage2";
+import { SWADESH_PAGE3_ID } from "@/engines/SwadeshPage3/SwadeshPage3Geometry";
+import { composeSwadeshPage3 } from "@/engines/SwadeshPage3/composeSwadeshPage3";
+import { SWADESH_PAGE5_ID } from "@/engines/SwadeshPage5/SwadeshPage5Geometry";
+import { composeSwadeshPage5 } from "@/engines/SwadeshPage5/composeSwadeshPage5";
+import { SWADESH_PAGE6_ID } from "@/engines/SwadeshPage6/SwadeshPage6Geometry";
+import { composeSwadeshPage6 } from "@/engines/SwadeshPage6/composeSwadeshPage6";
+import { SWADESH_PAGE1_ID } from "@/engines/SwadeshPage1/SwadeshPage1Geometry";
+import { SHABD_PAGE2_ID } from "@/engines/ShabdPage2/ShabdPage2Geometry";
+import { composeShabdPage2 } from "@/engines/ShabdPage2/composeShabdPage2";
+import { SHABD_PAGE3_ID } from "@/engines/ShabdPage3/ShabdPage3Geometry";
+import { composeShabdPage3 } from "@/engines/ShabdPage3/composeShabdPage3";
+import { SHABD_PAGE4_ID } from "@/engines/ShabdPage4/ShabdPage4Geometry";
+import { composeShabdPage4 } from "@/engines/ShabdPage4/composeShabdPage4";
+import { SHABD_PAGE5_ID } from "@/engines/ShabdPage5/ShabdPage5Geometry";
+import { composeShabdPage5 } from "@/engines/ShabdPage5/composeShabdPage5";
+import { SHABD_PAGE6_ID } from "@/engines/ShabdPage6/ShabdPage6Geometry";
+import { composeShabdPage6 } from "@/engines/ShabdPage6/composeShabdPage6";
+import { SHABD_PAGE7_ID } from "@/engines/ShabdPage7/ShabdPage7Geometry";
+import { composeShabdPage7 } from "@/engines/ShabdPage7/composeShabdPage7";
+import { SHABD_PAGE8_ID } from "@/engines/ShabdPage8/ShabdPage8Geometry";
+import { composeShabdPage8 } from "@/engines/ShabdPage8/composeShabdPage8";
+import { SHABD_PAGE1_ID } from "@/engines/ShabdPage1/ShabdPage1Geometry";
+import { composeShabdPage1 } from "@/engines/ShabdPage1/composeShabdPage1";
+import { SWADESH_PAGE8_ID } from "@/engines/SwadeshPage8/SwadeshPage8Geometry";
+import { SWADESH_PAGE7_ID } from "@/engines/SwadeshPage7/SwadeshPage7Geometry";
+import { composeSwadeshPage1 } from "@/engines/SwadeshPage1/composeSwadeshPage1";
+import { composeSwadeshPage8 } from "@/engines/SwadeshPage8/composeSwadeshPage8";
+import { composeSwadeshPage7 } from "@/engines/SwadeshPage7/composeSwadeshPage7";
+import { SWADESH_PAGE4_ID } from "@/engines/SwadeshPage4/SwadeshPage4Geometry";
+import { composeSwadeshPage4 } from "@/engines/SwadeshPage4/composeSwadeshPage4";
+
 export const composeArticleBox = (
   articleBox: ArticleBoxModel &
     Partial<StoryImageSettings> &
@@ -460,6 +554,204 @@ export const composeArticleBox = (
   articleData: ArticleData,
   compositionSettings: ArticleCompositionSettings = defaultCompositionSettings,
 ): ArticleLayout => {
+  if(compositionSettings.sandbox?.semanticFrame&&!compositionSettings.sandbox.semanticPass)return composeNativeSemanticFrame(articleBox,articleData,compositionSettings,composeArticleBox);
+  if (compositionSettings.editorialTemplateId === SWADESH_PAGE4_ID) {
+    const slotNumber = (articleBox as { templateStoryNumber?: number }).templateStoryNumber;
+    if (slotNumber) {
+      const base = composeArticleBoxPass({ ...articleBox, imageEnabled: false }, {
+        ...articleData, headline: "", subheadline: "", body: "",
+        kicker: { ...articleData.kicker, enabled: false }, strap: { ...articleData.strap, enabled: false }, caption: { ...articleData.caption, enabled: false },
+      }, { ...compositionSettings, frontPageStyle: undefined, insidePageStyle: undefined, enableFactBox: false, enablePullQuote: false, suppressInlineSubheadings: true });
+      return finishReferenceComposition(articleBox, articleData, compositionSettings, composeSwadeshPage4(referenceBaseBox(articleBox, articleData), articleData, base, slotNumber), () => composeSwadeshPage4({ ...referenceBaseBox(articleBox, articleData), imageEnabled: false }, articleData, base, slotNumber), sourceBody => composeSwadeshPage4(referenceBaseBox(articleBox, articleData), { ...articleData, body: sourceBody }, base, slotNumber));
+    }
+  }
+  if (compositionSettings.editorialTemplateId === SWADESH_PAGE1_ID) {
+    const slotNumber = (articleBox as { templateStoryNumber?: number }).templateStoryNumber;
+    if (slotNumber) {
+      const base = composeArticleBoxPass({ ...articleBox, imageEnabled: false }, {
+        ...articleData, headline: "", subheadline: "", body: "",
+        kicker: { ...articleData.kicker, enabled: false }, strap: { ...articleData.strap, enabled: false },
+        caption: { ...articleData.caption, enabled: false },
+      }, { ...compositionSettings, frontPageStyle: undefined, insidePageStyle: undefined,
+        enableFactBox: false, enablePullQuote: false, suppressInlineSubheadings: true });
+      return finishReferenceComposition(articleBox, articleData, compositionSettings, composeSwadeshPage1(referenceBaseBox(articleBox, articleData), articleData, base, slotNumber), () => composeSwadeshPage1({ ...referenceBaseBox(articleBox, articleData), imageEnabled: false }, articleData, base, slotNumber), sourceBody => composeSwadeshPage1(referenceBaseBox(articleBox, articleData), { ...articleData, body: sourceBody }, base, slotNumber));
+    }
+  }
+  if (compositionSettings.editorialTemplateId === SHABD_PAGE2_ID) {
+    const slotNumber = (articleBox as { templateStoryNumber?: number }).templateStoryNumber;
+    if (slotNumber) {
+      const base = composeArticleBoxPass({ ...articleBox, imageEnabled: false }, {
+        ...articleData, headline: "", subheadline: "", body: "",
+        kicker: { ...articleData.kicker, enabled: false }, strap: { ...articleData.strap, enabled: false },
+        caption: { ...articleData.caption, enabled: false },
+      }, { ...compositionSettings, frontPageStyle: undefined, insidePageStyle: undefined,
+        enableFactBox: false, enablePullQuote: false, suppressInlineSubheadings: true });
+      return finishReferenceComposition(articleBox, articleData, compositionSettings, composeShabdPage2(referenceBaseBox(articleBox, articleData), articleData, base, slotNumber), () => composeShabdPage2({ ...referenceBaseBox(articleBox, articleData), imageEnabled: false }, articleData, base, slotNumber), sourceBody => composeShabdPage2(referenceBaseBox(articleBox, articleData), { ...articleData, body: sourceBody }, base, slotNumber));
+    }
+  }
+  if (compositionSettings.editorialTemplateId === SHABD_PAGE3_ID) {
+    const slotNumber = (articleBox as { templateStoryNumber?: number }).templateStoryNumber;
+    if (slotNumber) {
+      const base = composeArticleBoxPass({ ...articleBox, imageEnabled: false }, {
+        ...articleData, headline: "", subheadline: "", body: "",
+        kicker: { ...articleData.kicker, enabled: false }, strap: { ...articleData.strap, enabled: false },
+        caption: { ...articleData.caption, enabled: false },
+      }, { ...compositionSettings, frontPageStyle: undefined, insidePageStyle: undefined,
+        enableFactBox: false, enablePullQuote: false, suppressInlineSubheadings: true });
+      return finishReferenceComposition(articleBox, articleData, compositionSettings, composeShabdPage3(referenceBaseBox(articleBox, articleData), articleData, base, slotNumber), () => composeShabdPage3({ ...referenceBaseBox(articleBox, articleData), imageEnabled: false }, articleData, base, slotNumber), sourceBody => composeShabdPage3(referenceBaseBox(articleBox, articleData), { ...articleData, body: sourceBody }, base, slotNumber));
+    }
+  }
+  if (compositionSettings.editorialTemplateId === SHABD_PAGE4_ID) {
+    const slotNumber = (articleBox as { templateStoryNumber?: number }).templateStoryNumber;
+    if (slotNumber) {
+      const base = composeArticleBoxPass({ ...articleBox, imageEnabled: false }, {
+        ...articleData, headline: "", subheadline: "", body: "",
+        kicker: { ...articleData.kicker, enabled: false }, strap: { ...articleData.strap, enabled: false },
+        caption: { ...articleData.caption, enabled: false },
+      }, { ...compositionSettings, frontPageStyle: undefined, insidePageStyle: undefined,
+        enableFactBox: false, enablePullQuote: false, suppressInlineSubheadings: true });
+      return finishReferenceComposition(articleBox, articleData, compositionSettings, composeShabdPage4(referenceBaseBox(articleBox, articleData), articleData, base, slotNumber), () => composeShabdPage4({ ...referenceBaseBox(articleBox, articleData), imageEnabled: false }, articleData, base, slotNumber), sourceBody => composeShabdPage4(referenceBaseBox(articleBox, articleData), { ...articleData, body: sourceBody }, base, slotNumber));
+    }
+  }
+  if (compositionSettings.editorialTemplateId === SHABD_PAGE5_ID) {
+    const slotNumber = (articleBox as { templateStoryNumber?: number }).templateStoryNumber;
+    if (slotNumber) {
+      const base = composeArticleBoxPass({ ...articleBox, imageEnabled: false }, {
+        ...articleData, headline: "", subheadline: "", body: "",
+        kicker: { ...articleData.kicker, enabled: false }, strap: { ...articleData.strap, enabled: false },
+        caption: { ...articleData.caption, enabled: false },
+      }, { ...compositionSettings, frontPageStyle: undefined, insidePageStyle: undefined,
+        enableFactBox: false, enablePullQuote: false, suppressInlineSubheadings: true });
+      return finishReferenceComposition(articleBox, articleData, compositionSettings, composeShabdPage5(referenceBaseBox(articleBox, articleData), articleData, base, slotNumber), () => composeShabdPage5({ ...referenceBaseBox(articleBox, articleData), imageEnabled: false }, articleData, base, slotNumber), sourceBody => composeShabdPage5(referenceBaseBox(articleBox, articleData), { ...articleData, body: sourceBody }, base, slotNumber));
+    }
+  }
+  if (compositionSettings.editorialTemplateId === SHABD_PAGE6_ID) {
+    const slotNumber = (articleBox as { templateStoryNumber?: number }).templateStoryNumber;
+    if (slotNumber) {
+      const base = composeArticleBoxPass({ ...articleBox, imageEnabled: false }, {
+        ...articleData, headline: "", subheadline: "", body: "",
+        kicker: { ...articleData.kicker, enabled: false }, strap: { ...articleData.strap, enabled: false },
+        caption: { ...articleData.caption, enabled: false },
+      }, { ...compositionSettings, frontPageStyle: undefined, insidePageStyle: undefined,
+        enableFactBox: false, enablePullQuote: false, suppressInlineSubheadings: true });
+      return finishReferenceComposition(articleBox, articleData, compositionSettings, composeShabdPage6(referenceBaseBox(articleBox, articleData), articleData, base, slotNumber), () => composeShabdPage6({ ...referenceBaseBox(articleBox, articleData), imageEnabled: false }, articleData, base, slotNumber), sourceBody => composeShabdPage6(referenceBaseBox(articleBox, articleData), { ...articleData, body: sourceBody }, base, slotNumber));
+    }
+  }
+  if (compositionSettings.editorialTemplateId === SHABD_PAGE7_ID) {
+    const slotNumber = (articleBox as { templateStoryNumber?: number }).templateStoryNumber;
+    if (slotNumber) {
+      const base = composeArticleBoxPass({ ...articleBox, imageEnabled: false }, {
+        ...articleData, headline: "", subheadline: "", body: "",
+        kicker: { ...articleData.kicker, enabled: false }, strap: { ...articleData.strap, enabled: false },
+        caption: { ...articleData.caption, enabled: false },
+      }, { ...compositionSettings, frontPageStyle: undefined, insidePageStyle: undefined,
+        enableFactBox: false, enablePullQuote: false, suppressInlineSubheadings: true });
+      return finishReferenceComposition(articleBox, articleData, compositionSettings, composeShabdPage7(referenceBaseBox(articleBox, articleData), articleData, base, slotNumber), () => composeShabdPage7({ ...referenceBaseBox(articleBox, articleData), imageEnabled: false }, articleData, base, slotNumber), sourceBody => composeShabdPage7(referenceBaseBox(articleBox, articleData), { ...articleData, body: sourceBody }, base, slotNumber));
+    }
+  }
+  if (compositionSettings.editorialTemplateId === SHABD_PAGE8_ID) {
+    const slotNumber = (articleBox as { templateStoryNumber?: number }).templateStoryNumber;
+    if (slotNumber) {
+      const base = composeArticleBoxPass({ ...articleBox, imageEnabled: false }, {
+        ...articleData, headline: "", subheadline: "", body: "",
+        kicker: { ...articleData.kicker, enabled: false }, strap: { ...articleData.strap, enabled: false },
+        caption: { ...articleData.caption, enabled: false },
+      }, { ...compositionSettings, frontPageStyle: undefined, insidePageStyle: undefined,
+        enableFactBox: false, enablePullQuote: false, suppressInlineSubheadings: true });
+      return finishReferenceComposition(articleBox, articleData, compositionSettings, composeShabdPage8(referenceBaseBox(articleBox, articleData), articleData, base, slotNumber), () => composeShabdPage8({ ...referenceBaseBox(articleBox, articleData), imageEnabled: false }, articleData, base, slotNumber), sourceBody => composeShabdPage8(referenceBaseBox(articleBox, articleData), { ...articleData, body: sourceBody }, base, slotNumber));
+    }
+  }
+  if (compositionSettings.editorialTemplateId === SHABD_PAGE1_ID) {
+    const slotNumber = (articleBox as { templateStoryNumber?: number }).templateStoryNumber;
+    if (slotNumber) {
+      const base = composeArticleBoxPass({ ...articleBox, imageEnabled: false }, {
+        ...articleData, headline: "", subheadline: "", body: "",
+        kicker: { ...articleData.kicker, enabled: false }, strap: { ...articleData.strap, enabled: false },
+        caption: { ...articleData.caption, enabled: false },
+      }, { ...compositionSettings, frontPageStyle: undefined, insidePageStyle: undefined,
+        enableFactBox: false, enablePullQuote: false, suppressInlineSubheadings: true });
+      return finishReferenceComposition(articleBox, articleData, compositionSettings, composeShabdPage1(referenceBaseBox(articleBox, articleData), articleData, base, slotNumber), () => composeShabdPage1({ ...referenceBaseBox(articleBox, articleData), imageEnabled: false }, articleData, base, slotNumber), sourceBody => composeShabdPage1(referenceBaseBox(articleBox, articleData), { ...articleData, body: sourceBody }, base, slotNumber));
+    }
+  }
+  if (compositionSettings.editorialTemplateId === SWADESH_PAGE8_ID) {
+    const slotNumber = (articleBox as { templateStoryNumber?: number }).templateStoryNumber;
+    if (slotNumber) {
+      const base = composeArticleBoxPass({ ...articleBox, imageEnabled: false }, {
+        ...articleData, headline: "", subheadline: "", body: "",
+        kicker: { ...articleData.kicker, enabled: false }, strap: { ...articleData.strap, enabled: false },
+        caption: { ...articleData.caption, enabled: false },
+      }, { ...compositionSettings, frontPageStyle: undefined, insidePageStyle: undefined,
+        enableFactBox: false, enablePullQuote: false, suppressInlineSubheadings: true });
+      return finishReferenceComposition(articleBox, articleData, compositionSettings, composeSwadeshPage8(referenceBaseBox(articleBox, articleData), articleData, base, slotNumber), () => composeSwadeshPage8({ ...referenceBaseBox(articleBox, articleData), imageEnabled: false }, articleData, base, slotNumber), sourceBody => composeSwadeshPage8(referenceBaseBox(articleBox, articleData), { ...articleData, body: sourceBody }, base, slotNumber));
+    }
+  }
+  if (compositionSettings.editorialTemplateId === SWADESH_PAGE7_ID) {
+    const slotNumber = (articleBox as { templateStoryNumber?: number }).templateStoryNumber;
+    if (slotNumber) {
+      const base = composeArticleBoxPass({ ...articleBox, imageEnabled: false }, {
+        ...articleData, headline: "", subheadline: "", body: "",
+        kicker: { ...articleData.kicker, enabled: false }, strap: { ...articleData.strap, enabled: false },
+        caption: { ...articleData.caption, enabled: false },
+      }, { ...compositionSettings, frontPageStyle: undefined, insidePageStyle: undefined,
+        enableFactBox: false, enablePullQuote: false, suppressInlineSubheadings: true });
+      return finishReferenceComposition(articleBox, articleData, compositionSettings, composeSwadeshPage7(referenceBaseBox(articleBox, articleData), articleData, base, slotNumber), () => composeSwadeshPage7({ ...referenceBaseBox(articleBox, articleData), imageEnabled: false }, articleData, base, slotNumber), sourceBody => composeSwadeshPage7(referenceBaseBox(articleBox, articleData), { ...articleData, body: sourceBody }, base, slotNumber));
+    }
+  }
+  if (compositionSettings.editorialTemplateId === SWADESH_PAGE6_ID) {
+    const slotNumber = (articleBox as { templateStoryNumber?: number }).templateStoryNumber;
+    if (slotNumber) {
+      const base = composeArticleBoxPass({ ...articleBox, imageEnabled: false }, {
+        ...articleData, headline: "", subheadline: "", body: "",
+        kicker: { ...articleData.kicker, enabled: false }, strap: { ...articleData.strap, enabled: false },
+        caption: { ...articleData.caption, enabled: false },
+      }, { ...compositionSettings, frontPageStyle: undefined, insidePageStyle: undefined,
+        enableFactBox: false, enablePullQuote: false, suppressInlineSubheadings: true });
+      return finishReferenceComposition(articleBox, articleData, compositionSettings, composeSwadeshPage6(referenceBaseBox(articleBox, articleData), articleData, base, slotNumber), () => composeSwadeshPage6({ ...referenceBaseBox(articleBox, articleData), imageEnabled: false }, articleData, base, slotNumber), sourceBody => composeSwadeshPage6(referenceBaseBox(articleBox, articleData), { ...articleData, body: sourceBody }, base, slotNumber));
+    }
+  }
+  if (compositionSettings.editorialTemplateId === SWADESH_PAGE5_ID) {
+    const slotNumber = (articleBox as { templateStoryNumber?: number }).templateStoryNumber;
+    if (slotNumber) {
+      const base = composeArticleBoxPass({ ...articleBox, imageEnabled: false }, {
+        ...articleData, headline: "", subheadline: "", body: "",
+        kicker: { ...articleData.kicker, enabled: false }, strap: { ...articleData.strap, enabled: false },
+        caption: { ...articleData.caption, enabled: false },
+      }, { ...compositionSettings, frontPageStyle: undefined, insidePageStyle: undefined,
+        enableFactBox: false, enablePullQuote: false, suppressInlineSubheadings: true });
+      return finishReferenceComposition(articleBox, articleData, compositionSettings, composeSwadeshPage5(referenceBaseBox(articleBox, articleData), articleData, base, slotNumber), () => composeSwadeshPage5({ ...referenceBaseBox(articleBox, articleData), imageEnabled: false }, articleData, base, slotNumber), sourceBody => composeSwadeshPage5(referenceBaseBox(articleBox, articleData), { ...articleData, body: sourceBody }, base, slotNumber));
+    }
+  }
+  if (compositionSettings.editorialTemplateId === SWADESH_PAGE3_ID) {
+    const slotNumber = (articleBox as { templateStoryNumber?: number }).templateStoryNumber;
+    if (slotNumber) {
+      const base = composeArticleBoxPass({ ...articleBox, imageEnabled: false }, {
+        ...articleData, headline: "", subheadline: "", body: "",
+        kicker: { ...articleData.kicker, enabled: false }, strap: { ...articleData.strap, enabled: false },
+        caption: { ...articleData.caption, enabled: false },
+      }, { ...compositionSettings, frontPageStyle: undefined, insidePageStyle: undefined,
+        enableFactBox: false, enablePullQuote: false, suppressInlineSubheadings: true });
+      return finishReferenceComposition(articleBox, articleData, compositionSettings, composeSwadeshPage3(referenceBaseBox(articleBox, articleData), articleData, base, slotNumber), () => composeSwadeshPage3({ ...referenceBaseBox(articleBox, articleData), imageEnabled: false }, articleData, base, slotNumber), sourceBody => composeSwadeshPage3(referenceBaseBox(articleBox, articleData), { ...articleData, body: sourceBody }, base, slotNumber));
+    }
+  }
+  if (compositionSettings.editorialTemplateId === BHOPAL_PAGE2_ID) {
+    const slotNumber = (articleBox as { templateStoryNumber?: number }).templateStoryNumber;
+    if (slotNumber) {
+      const base = composeArticleBoxPass({ ...articleBox, imageEnabled: false }, {
+        ...articleData, headline: "", subheadline: "", body: "",
+        kicker: { ...articleData.kicker, enabled: false },
+        strap: { ...articleData.strap, enabled: false },
+        caption: { ...articleData.caption, enabled: false },
+      }, {
+        ...compositionSettings, frontPageStyle: undefined, insidePageStyle: undefined,
+        enableFactBox: false, enablePullQuote: false, suppressInlineSubheadings: true,
+      });
+      return finishReferenceComposition(articleBox, articleData, compositionSettings, composeBhopalPage2(referenceBaseBox(articleBox, articleData), articleData, base, slotNumber), () => composeBhopalPage2({ ...referenceBaseBox(articleBox, articleData), imageEnabled: false }, articleData, base, slotNumber), sourceBody => composeBhopalPage2(referenceBaseBox(articleBox, articleData), { ...articleData, body: sourceBody }, base, slotNumber));
+    }
+  }
+  if (compositionSettings.editorialPageStyle && compositionSettings.editorialTemplateId === "CliffEditorial8A") {
+    // Keep Abhivyakti body lines bounded through composition and optical spacing.
+    compositionSettings = { ...compositionSettings, suppressBodySegments: true };
+  }
   let activeArticleData = articleData;
   if (activeArticleData.location && activeArticleData.body) {
     const location = activeArticleData.location.trim();
@@ -497,6 +789,34 @@ export const composeArticleBox = (
   if (isPureAd) {
     return composeArticleBoxPass(articleBox, activeArticleData, compositionSettings);
   }
+
+  const finishLayout = (layout: ArticleLayout) => {
+    const result = decorateCliffSection(applyOpticalTypographyToLayout(layout, compositionSettings,
+      articleBox.contentLanguage === "english" && Boolean(compositionSettings.insidePageStyle) &&
+      !compositionSettings.frontPageStyle && !compositionSettings.editorialPageStyle), articleBox, compositionSettings);
+    if (articleBox.contentLanguage === "english" && compositionSettings.insidePageStyle &&
+        !compositionSettings.frontPageStyle && !compositionSettings.editorialPageStyle && !compositionSettings.sandbox) {
+      const aligned = alignCliffBylineWithPhoto(closeEnglishInsideRightCaptionGap(result, compositionSettings,
+        articleBox.sourceWidth, articleBox.sourceHeight), compositionSettings,
+        activeArticleData.headlineToBylineExtraGap ?? 0);
+      const tightened = tightenCliffUpperRightHeadlineGap(aligned, compositionSettings,
+        (articleBox as { templateStoryNumber?: number }).templateStoryNumber,
+        activeArticleData.headlineToBylineExtraGap ?? 0);
+      const finished = articleBox.fontSizeOverrides?.headline !== undefined ? tightened
+        : balanceCliffCenteredHeadline(tightened, compositionSettings, activeArticleData.headline);
+      return matchCliffPhotoBottomClearance(finished, compositionSettings,
+        articleBox.sourceWidth, articleBox.sourceHeight);
+    }
+    // Front-page clearance is adjusted only after all fitting and image
+    // balancing. Keep its body, typography and existing inside-page path intact.
+    return articleBox.contentLanguage === "english" && compositionSettings.frontPageStyle &&
+      !compositionSettings.insidePageStyle && !compositionSettings.editorialPageStyle
+      ? alignEnglishFrontPhotoTop(
+          balanceEnglishBylineClearance(result, compositionSettings), compositionSettings,
+          articleBox.imageAlignment ?? "top-left",
+          Boolean(activeArticleData.caption.enabled && richTextToPlainText(activeArticleData.caption.text).trim()),
+        ) : result;
+  };
 
   // Fit article text to reach the last line of the box, ending cleanly at the closest full stop / sentence boundary
   let fittedLayout = SentenceEndFittingEngine.adjustArticleSentenceEnd({
@@ -537,7 +857,7 @@ export const composeArticleBox = (
 
   // Dynamic Image Balancer post-layout pass (skipped if _skipDynamicImageBalancing is true)
   if (compositionSettings._skipDynamicImageBalancing) {
-    return applyOpticalTypographyToLayout(fittedLayout, compositionSettings);
+    return finishLayout(fittedLayout);
   }
 
   const balancedResult = balanceArticleImage({
@@ -551,7 +871,7 @@ export const composeArticleBox = (
     sourceImageHeight: articleBox.sourceHeight,
   });
 
-  return applyOpticalTypographyToLayout(balancedResult.layout, compositionSettings);
+  return finishLayout(balancedResult.layout);
 };
 
 
@@ -573,6 +893,360 @@ const shiftTextBlockX = <T extends { x: number; lineBoxes: Array<{ x: number; se
   ...(block.layoutBounds ? { layoutBounds: { ...block.layoutBounds, x: block.layoutBounds.x + deltaX } } : {}),
   ...(block.frameBounds ? { frameBounds: { ...block.frameBounds, x: block.frameBounds.x + deltaX } } : {}),
 });
+
+const shiftTextBlockY = (block: ArticleLayoutTextBlock, deltaY: number): ArticleLayoutTextBlock => ({
+  ...block, y: block.y + deltaY,
+  lineBoxes: block.lineBoxes.map(line => ({
+    ...line, y: line.y + deltaY,
+    ...(line.segments ? { segments: line.segments.map(segment => ({ ...segment, y: segment.y + deltaY })) } : {}),
+  })),
+  ...(block.layoutBounds ? { layoutBounds: { ...block.layoutBounds, y: block.layoutBounds.y + deltaY } } : {}),
+  ...(block.frameBounds ? { frameBounds: { ...block.frameBounds, y: block.frameBounds.y + deltaY } } : {}),
+  ...(block.containerBounds ? { containerBounds: { ...block.containerBounds, y: block.containerBounds.y + deltaY } } : {}),
+});
+
+// Presentation only, after fitting and media balancing. Use spare space above
+// the existing lead copy to lower the dateline toward its adjacent photo. The
+// body, headline, photograph and caption must retain their fitted coordinates.
+const alignCliffBylineWithPhoto = (
+  layout: ArticleLayout, settings: ArticleCompositionSettings, explicitHeadingGap: number,
+): ArticleLayout => {
+  const label = layout.byline, image = layout.image;
+  if (settings.editorialTemplateId !== CLIFF_DUAL_SECTION_ID || !image || !label.text ||
+      label.lineBoxes.length !== 1 || explicitHeadingGap !== 0 ||
+      layout.subheadline.text || layout.bylinePortrait || layout.factBox || layout.pullQuote ||
+      layout.body.dropCap || layout.headline.containerBounds || settings.tightBylineToBodyGap ||
+      settings.reservedRegions?.length ||
+      layout.inlineSubheadline?.some(block => block.y >= layout.headline.y - .5) ||
+      (image.shapeType && image.shapeType !== "rectangle") ||
+      rangesOverlap(label.x, label.x + label.width, image.x, image.x + image.width) ||
+      typeof document === "undefined") return layout;
+  const context = document.createElement("canvas").getContext("2d");
+  if (!context) return layout;
+  const edge = (run: ArticleLayoutTextLine, bottom: boolean) => {
+    context.font = createCanvasFontString(run.style.fontFamily, run.style.fontSize, run.style.fontStyle);
+    context.textBaseline = "top";
+    const ink = context.measureText(run.text);
+    return run.y + (bottom ? ink.actualBoundingBoxDescent : -ink.actualBoundingBoxAscent);
+  };
+  const runs = label.lineBoxes.flatMap(line => line.segments?.length ? line.segments : [line])
+    .filter(run => !("role" in run && run.role === "byline-dot"));
+  if (!runs.length) return layout;
+  const labelTop = Math.min(...runs.map(run => edge(run, false)));
+  const labelBottom = Math.max(...runs.map(run => edge(run, true)));
+  const bodyTops = layout.body.columns.flatMap(column => column.lines)
+    .filter(line => line.y >= label.y &&
+      rangesOverlap(line.x, line.x + line.width, label.x, label.x + label.width))
+    .map(line => edge(line, false)).filter(top => top >= labelBottom);
+  if (!bodyTops.length) return layout;
+  const bodyTop = Math.min(...bodyTops), bodyGap = bodyTop - labelBottom;
+  if (![labelTop, labelBottom, bodyTop].every(Number.isFinite)) return layout;
+  // Seven points restores the ordinary dateline/copy gap. Align to the photo
+  // when space permits; an unusually low photo must never push the label into
+  // an existing body row. Keep at least 3pt before that row in the tight case.
+  const requested = Math.max(0, image.y - labelTop, bodyGap - 7);
+  const delta = Math.min(requested, Math.max(0, bodyGap - 3));
+  if (delta < .25) return layout;
+  const rule = layout.decorativeDividers?.find(divider => divider.style === "dotted" &&
+    divider.y >= labelBottom - .5 && divider.y <= labelBottom + 10 &&
+    rangesOverlap(divider.x, divider.x + divider.width, label.x, label.x + label.width));
+  const ruleY = Math.min(bodyTop - 1.25, labelBottom + delta + 1.25);
+  return {
+    ...layout, byline: shiftTextBlockY(label, delta),
+    decorativeDividers: layout.decorativeDividers?.map(divider => divider === rule
+      ? { ...divider, y: Math.max(divider.y, ruleY) } : divider),
+  };
+};
+
+// The upper-right italic title can retain grid slack after its byline is
+// aligned to the photo. Bring only the fitted title toward the first printed
+// content below it. Preserve all copy, byline, rule and photo coordinates.
+const tightenCliffUpperRightHeadlineGap = (
+  layout: ArticleLayout, settings: ArticleCompositionSettings,
+  storyNumber: number | undefined, explicitHeadingGap: number,
+): ArticleLayout => {
+  if (settings.editorialTemplateId !== CLIFF_DUAL_SECTION_ID || storyNumber !== 2 ||
+      explicitHeadingGap !== 0 || !layout.headline.lineBoxes.length ||
+      layout.headline.lineCount > 2 || layout.headline.containerBounds ||
+      layout.subheadline.text || layout.bylinePortrait || layout.factBox || layout.pullQuote ||
+      layout.body.dropCap || settings.tightBylineToBodyGap || settings.reservedRegions?.length ||
+      layout.inlineSubheadline?.some(block => block.y >= layout.headline.y - .5) ||
+      typeof document === "undefined") return layout;
+  const context = document.createElement("canvas").getContext("2d");
+  if (!context) return layout;
+  const edge = (run: ArticleLayoutTextLine, bottom: boolean) => {
+    context.font = createCanvasFontString(run.style.fontFamily, run.style.fontSize, run.style.fontStyle);
+    context.textBaseline = "top";
+    const ink = context.measureText(run.text);
+    return run.y + (bottom ? ink.actualBoundingBoxDescent : -ink.actualBoundingBoxAscent);
+  };
+  const runs = (lines: ArticleLayoutTextLine[]) => lines.flatMap(line =>
+    line.segments?.length ? line.segments : [line]).filter(run => run.text.trim() &&
+      !("role" in run && run.role === "byline-dot"));
+  const titleBottom = Math.max(...runs(layout.headline.lineBoxes).map(run => edge(run, true)));
+  const tops = [...runs(layout.byline.lineBoxes), ...runs(layout.body.columns.flatMap(c => c.lines))]
+    .map(run => edge(run, false));
+  if (layout.image) tops.push(layout.image.y);
+  const firstContentTop = Math.min(...tops);
+  if (![titleBottom, firstContentTop].every(Number.isFinite)) return layout;
+  const delta = firstContentTop - titleBottom - 5;
+  return delta > .05 ? { ...layout, headline: shiftTextBlockY(layout.headline, delta) } : layout;
+};
+
+// Rebreak only the centered title after all composition passes. Anchor its
+// printed bottom so approved headline/byline gaps and every body/photo position
+// stay fixed, even when the longer first row needs a slightly smaller type size.
+const balanceCliffCenteredHeadline = (
+  layout: ArticleLayout, settings: ArticleCompositionSettings, content: RichTextContent,
+): ArticleLayout => {
+  const title = layout.headline;
+  if (settings.editorialTemplateId !== CLIFF_DUAL_SECTION_ID || title.style.align !== "center" ||
+      title.lineBoxes.length !== 2 || title.containerBounds || typeof document === "undefined") return layout;
+  const rich = stripHeadingTerminatorFromRichText(content);
+  // Retain publisher-authored mixed sizes, scales and character-level fonts.
+  if (normalizeRichText(rich).spans.some(span => span.fontSize || span.fontWeight || span.bold || span.italic ||
+      span.characterSpacing || span.horizontalScale || span.verticalScale || span.superscript || span.subscript || span.smallCaps)) return layout;
+  const context = document.createElement("canvas").getContext("2d");
+  if (!context) return layout;
+  const inkWidth = (line: ArticleLayoutTextLine) => {
+    context.font = createCanvasFontString(line.style.fontFamily, line.style.fontSize, line.style.fontStyle);
+    const m = context.measureText(line.text);
+    return m.actualBoundingBoxLeft + m.actualBoundingBoxRight +
+      (line.style.letterSpacing ?? 0) * Math.max(0, Array.from(line.text).length - 1) +
+      (line.style.wordSpacing ?? 0) * (line.text.match(/\s/gu)?.length ?? 0);
+  };
+  if (inkWidth(title.lineBoxes[0]) > inkWidth(title.lineBoxes[1]) + .5) return layout;
+  const fit = fitCliffCenteredHeadlinePair(title.text, title.width, title.style);
+  if (!fit) return layout;
+  let headline = createRichTextBlock(title.x, 0, title.width, rich, title.text,
+    { ...title.style, fontSize: fit.fontSize }, fit, { gridSize: 1 });
+  if (inkWidth(headline.lineBoxes[0]) <= inkWidth(headline.lineBoxes[1]) + .1 ||
+      headline.lineBoxes.some(line => (line.measuredWidth ?? 0) > title.width)) return layout;
+  const bottom = (block: ArticleLayoutTextBlock) => Math.max(...block.lineBoxes.flatMap(line =>
+    line.segments?.length ? line.segments : [line]).map(run => {
+      context.font = createCanvasFontString(run.style.fontFamily, run.style.fontSize, run.style.fontStyle);
+      context.textBaseline = "top";
+      return run.y + context.measureText(run.text).actualBoundingBoxDescent;
+    }));
+  headline = shiftTextBlockY(headline, bottom(title) - bottom(headline));
+  return { ...layout, headline };
+};
+
+// Final presentation only: never feed this adjustment back into fitting,
+// media balancing or body flow. Redistribute an oversized gap below the
+// byline by moving its label and rule at most half a row inside, or one row
+// on front pages, where the old reserve can leave two rows of clearance.
+const balanceEnglishBylineClearance = (
+  layout: ArticleLayout, settings: ArticleCompositionSettings,
+): ArticleLayout => {
+  const label = layout.byline;
+  if (!label.text || !label.lineBoxes.length || layout.bylinePortrait ||
+      layout.factBox || layout.pullQuote || settings.reservedRegions?.length || settings.tightBylineToBodyGap) return layout;
+  // The mixed-category dateline already has a measured 6pt printed heading
+  // gap. Moving it down to distribute body-grid slack would reopen that gap.
+  if (settings.editorialTemplateId === CLIFF_DUAL_SECTION_ID &&
+      !layout.subheadline.text && !layout.inlineSubheadline?.length &&
+      !layout.headline.containerBounds) return layout;
+  const inkEdge = (run: ArticleLayoutTextLine, body: boolean, bottom: boolean) => {
+    const m = measureTextInkMetrics({ text: run.text, ...run.style });
+    if (!m) return null;
+    const vector = getLineHeightPx(run.style) / 2 + (m.fontAscent - m.fontDescent) / 2;
+    const baseline = body ? Math.min(run.style.fontSize * 0.78, vector) : vector;
+    return run.y + baseline + (bottom ? m.actualDescent : -m.actualAscent);
+  };
+  const labelBottoms = label.lineBoxes.flatMap(line => line.segments?.length ? line.segments : [line])
+    .filter(run => !("role" in run && run.role === "byline-dot"))
+    .map(run => inkEdge(run, false, true));
+  if (!labelBottoms.length || labelBottoms.some(y => y === null)) return layout;
+  const labelBottom = Math.max(...labelBottoms as number[]);
+  const below = layout.body.columns.flatMap(c => c.lines).filter(line =>
+    line.y >= label.y && rangesOverlap(line.x, line.x + line.width, label.x, label.x + label.width));
+  const bodyTops = below.map(line => inkEdge(line, true, false))
+    .filter((y): y is number => y !== null && y > labelBottom);
+  if (!bodyTops.length) return layout;
+  const firstBodyTop = Math.min(...bodyTops);
+  const gap = firstBodyTop - labelBottom;
+  if (gap <= 10) return layout;
+  const rule = layout.decorativeDividers?.find(d => d.style === "dotted" &&
+    rangesOverlap(d.x, d.x + d.width, label.x, label.x + label.width) &&
+    d.y >= labelBottom - 0.5 && d.y <= labelBottom + 8);
+  const maximumShift = settings.frontPageStyle && !settings.insidePageStyle ? 12 : 6;
+  const delta = Math.min(maximumShift, gap - 6, rule ? firstBodyTop - rule.y - 2 : Infinity);
+  if (delta < 0.5 || [layout.image, layout.caption, layout.subheadline, ...(layout.inlineSubheadline ?? [])]
+      .some(r => r && r.height > 0 && rangesOverlap(label.x, label.x + label.width, r.x, r.x + r.width) &&
+        rangesOverlap(label.y + delta, label.y + label.height + delta, r.y, r.y + r.height))) return layout;
+  return {
+    ...layout, byline: shiftTextBlockY(label, delta),
+    decorativeDividers: layout.decorativeDividers?.map(d => d === rule ? { ...d, y: d.y + delta } : d),
+  };
+};
+
+// Text has already been fitted to its shared row grid. Match the photo's
+// top to the adjacent printed row instead of leaving the fractional grid
+// clearance visible. Keep the photo foot fixed: no text, caption/byline
+// reserve, lower region or last row is recomposed by this presentation pass.
+const alignEnglishFrontPhotoTop = (
+  layout: ArticleLayout, settings: ArticleCompositionSettings, alignment: string, captionRequested: boolean,
+): ArticleLayout => {
+  const image = layout.image;
+  if (!image || captionRequested || layout.caption || layout.factBox || layout.pullQuote || layout.bylinePortrait ||
+      layout.body.dropCap || settings.reservedRegions?.length || settings.tightBylineToBodyGap ||
+      (image.shapeType && image.shapeType !== "rectangle") ||
+      !["top", "top-center", "top-left", "top-right", "left", "right"].includes(alignment) ||
+      typeof document === "undefined") return layout;
+  const context = document.createElement("canvas").getContext("2d");
+  if (!context) return layout;
+  const tops: number[] = [];
+  let lineAdvance = 12;
+  for (const column of layout.body.columns) {
+    const line = column.lines[0];
+    if (!line || !(column.x + column.width <= image.x + 0.5 || column.x >= image.x + image.width - 0.5)) continue;
+    const advance = column.lines[1] ? column.lines[1].y - line.y : line.height;
+    if (advance > 0) lineAdvance = advance;
+    if (line.y < image.y - lineAdvance / 2 || line.y >= image.y + lineAdvance * 1.5) continue;
+    // A byline or summary beside a right-hand photo is occupied space.
+    // Its body starts below that furniture intentionally.
+    if ([layout.byline.text ? layout.byline : null, ...(layout.inlineSubheadline ?? [])].some(block =>
+      block && rangesOverlap(column.x, column.x + column.width, block.x, block.x + block.width) &&
+      block.y + block.height > image.y - 0.5 && block.y < line.y)) continue;
+    for (const run of line.segments?.length ? line.segments : [line]) {
+      if (!run.text.trim()) continue;
+      context.font = createCanvasFontString(run.style.fontFamily, run.style.fontSize, run.style.fontStyle);
+      // Use the same top baseline as the PDF renderer, rather than the
+      // nominal line box or a cached fallback font's alphabetic metrics.
+      context.textBaseline = "top";
+      const ascent = context.measureText(run.text).actualBoundingBoxAscent;
+      if (Number.isFinite(ascent)) tops.push(run.y - ascent);
+    }
+  }
+  if (!tops.length) return layout;
+  const delta = Math.min(...tops) - image.y;
+  if (delta <= 1.5 || delta > lineAdvance * 1.25 ||
+      image.height - delta < Math.max(24, image.height * 0.85)) return layout;
+  const height = image.height - delta;
+  return {
+    ...layout,
+    image: { ...image, y: image.y + delta, height,
+      ...(image.label ? { label: shiftTextBlockY(image.label, delta / 2) } : {}) },
+    metrics: { ...layout.metrics, imageHeight: height,
+      imageCoveragePercent: Math.round(layout.metrics.imageCoveragePercent * height / image.height * 10) / 10 },
+  };
+};
+
+// Finish the two-column captioned photo after fitting. Its neighbouring
+// body columns already share the page grid, so fill the remaining clearance
+// with the photo instead of moving any text row or enlarging the caption.
+const closeEnglishInsideRightCaptionGap = (
+  layout: ArticleLayout, settings: ArticleCompositionSettings,
+  sourceWidth?: number, sourceHeight?: number,
+): ArticleLayout => {
+  const image = layout.image, caption = layout.caption;
+  if (!image || !caption || layout.metrics.columnCount < 4 || layout.factBox || layout.pullQuote ||
+      layout.bylinePortrait || layout.body.dropCap || settings.reservedRegions?.length || settings.tightBylineToBodyGap ||
+      (image.shapeType && image.shapeType !== "rectangle") ||
+      !["overlay-bottom", "overlay-bottom-gradient", "below-image"].includes(caption.position) ||
+      typeof document === "undefined") return layout;
+  const leftColumns = new Set(layout.body.columns.filter(c => c.x + c.width <= image.x + 0.5).map(c => c.columnIndex));
+  const foot = Math.max(image.y + image.height, caption.y + caption.height);
+  const below = layout.body.columns.filter(c => c.lines.length && c.x >= image.x - 0.5 &&
+    c.x + c.width <= image.x + image.width + 0.5 && c.lines[0].y >= foot - 0.5);
+  if (leftColumns.size < 2 || below.length !== 2) return layout;
+  const context = document.createElement("canvas").getContext("2d");
+  if (!context) return layout;
+  const inkTops = below.flatMap(c => {
+    const line = c.lines[0];
+    return (line.segments?.length ? line.segments : [line]).filter(run => run.text.trim()).map(run => {
+      context.font = createCanvasFontString(run.style.fontFamily, run.style.fontSize, run.style.fontStyle);
+      context.textBaseline = "top";
+      return run.y - context.measureText(run.text).actualBoundingBoxAscent;
+    });
+  }).filter(Number.isFinite);
+  if (!inkTops.length) return layout;
+  const textTop = Math.min(...inkTops);
+  // Remove only the caption's own separator, including the optional inset
+  // rule. Byline rules and every other article decoration retain their place.
+  const dividers = layout.decorativeDividers?.filter(d => !(d.style === "solid" &&
+    d.x >= caption.x - 0.5 && d.x + d.width <= caption.x + caption.width + 0.5 &&
+    d.width >= caption.width * 0.7 && d.y >= caption.y + caption.height / 2 &&
+    d.y <= Math.min(textTop, foot + 8)));
+  const advance = below[0].lines[1] ? below[0].lines[1].y - below[0].lines[0].y : below[0].lines[0].height;
+  const occupied = [layout.byline.text ? layout.byline : null, ...(layout.inlineSubheadline ?? [])].some(block =>
+    block && rangesOverlap(block.x, block.x + block.width, image.x, image.x + image.width) &&
+    block.y + block.height > foot && block.y < textTop);
+  // Caption sizing and the page grid can each contribute a rounding step.
+  // Reclaim at most those two rows without changing the fitted text.
+  const delta = !occupied && textTop - foot <= advance * 2.5
+    ? Math.min(advance * 2, Math.max(0, textTop - foot - 2)) : 0;
+  if (delta <= 0.5) return { ...layout, decorativeDividers: dividers?.length ? dividers : undefined };
+  const height = image.height + delta;
+  const crop = image.coverCropWidth !== undefined && sourceWidth && sourceHeight
+    ? computeImageCoverCrop({ sourceWidth, sourceHeight, frameWidth: image.width, frameHeight: height, focalPointY: 0.3 }) : null;
+  return {
+    ...layout,
+    image: { ...image, height, ...(image.label ? { label: shiftTextBlockY(image.label, delta / 2) } : {}),
+      ...(crop ? { coverCropX: crop.sourceX, coverCropY: crop.sourceY,
+        coverCropWidth: crop.sourceWidth, coverCropHeight: crop.sourceHeight } : {}) },
+    caption: { ...caption, y: caption.y + delta, textBlock: shiftTextBlockY(caption.textBlock, delta),
+      creditBlock: caption.creditBlock ? shiftTextBlockY(caption.creditBlock, delta) : null,
+      sourceBlock: caption.sourceBlock ? shiftTextBlockY(caption.sourceBlock, delta) : null },
+    decorativeDividers: dividers?.length ? dividers : undefined,
+    metrics: { ...layout.metrics, imageHeight: height,
+      imageCoveragePercent: Math.round(layout.metrics.imageCoveragePercent * height / image.height * 10) / 10 },
+  };
+};
+
+// Match the approved lower photos' roughly 10 pt optical clearance. Keep every
+// fitted text row on the page grid and retain the photo's top/column placement;
+// only its lower edge absorbs the fraction of a grid row. Already matching
+// photos (including the reference's boxes 4 and 6) keep their exact geometry.
+const matchCliffPhotoBottomClearance = (
+  layout: ArticleLayout, settings: ArticleCompositionSettings,
+  sourceWidth?: number, sourceHeight?: number,
+): ArticleLayout => {
+  const image = layout.image;
+  if (settings.editorialTemplateId !== CLIFF_DUAL_SECTION_ID || !image || layout.caption ||
+      layout.factBox || layout.pullQuote || layout.bylinePortrait || layout.body.dropCap ||
+      settings.reservedRegions?.length || settings.tightBylineToBodyGap ||
+      (image.shapeType && image.shapeType !== "rectangle") || typeof document === "undefined") return layout;
+  const foot = image.y + image.height;
+  const below = layout.body.columns.filter(column => column.lines.length &&
+    column.x >= image.x - 0.5 && column.x + column.width <= image.x + image.width + 0.5 &&
+    column.lines[0].y >= foot - 0.5);
+  if (!below.length) return layout;
+  const context = document.createElement("canvas").getContext("2d");
+  if (!context) return layout;
+  const tops = below.flatMap(column => {
+    const line = column.lines[0];
+    return (line.segments?.length ? line.segments : [line]).filter(run => run.text.trim()).map(run => {
+      context.font = createCanvasFontString(run.style.fontFamily, run.style.fontSize, run.style.fontStyle);
+      context.textBaseline = "top";
+      return run.y - context.measureText(run.text).actualBoundingBoxAscent;
+    });
+  }).filter(Number.isFinite);
+  if (!tops.length) return layout;
+  const gap = Math.min(...tops) - foot;
+  // The two approved photos measure about 10 and 12 pt in the supplied PDF.
+  // Preserve that range instead of changing already accepted image edges.
+  if (gap >= 9 && gap <= 12.25) return layout;
+  const delta = gap - 10;
+  const height = image.height + delta;
+  // A genuinely empty region or a deliberately tiny photo is not a grid gap.
+  if (Math.abs(delta) > 12 || height < 24) return layout;
+  const occupied = [layout.byline.text ? layout.byline : null, ...(layout.inlineSubheadline ?? [])].some(block =>
+    block && rangesOverlap(block.x, block.x + block.width, image.x, image.x + image.width) &&
+    block.y + block.height > Math.min(foot, image.y + height) && block.y < Math.max(foot, image.y + height));
+  if (occupied) return layout;
+  const crop = image.coverCropWidth !== undefined && sourceWidth && sourceHeight
+    ? computeImageCoverCrop({ sourceWidth, sourceHeight, frameWidth: image.width, frameHeight: height, focalPointY: 0.3 }) : null;
+  return {
+    ...layout,
+    image: { ...image, height, ...(image.label ? { label: shiftTextBlockY(image.label, delta / 2) } : {}),
+      ...(crop ? { coverCropX: crop.sourceX, coverCropY: crop.sourceY,
+        coverCropWidth: crop.sourceWidth, coverCropHeight: crop.sourceHeight } : {}) },
+    metrics: { ...layout.metrics, imageHeight: height,
+      imageCoveragePercent: Math.round(layout.metrics.imageCoveragePercent * height / image.height * 10) / 10 },
+  };
+};
 
 const buildJustifiedRichSegments = (
   renderText: string,
@@ -806,21 +1480,21 @@ const createRichTextBlock = (
 
 
 
-const fillHeadlineLineEdges = (block: ArticleLayoutTextBlock, sourceLineWidths: number[]): ArticleLayoutTextBlock => {
+const fillHeadlineLineEdges = (block: ArticleLayoutTextBlock, sourceLineWidths: number[], edgeFill = false): ArticleLayoutTextBlock => {
   // NMS export only: the bundle recipe may switch the width-fill off. The
   // wizard never reaches this branch and keeps the committed fill below.
   if (getNmsExportRecipe()?.typographyFit.stretchDisplayHeadlines === false) {
     return block;
   }
   const filledLineBoxes = block.lineBoxes.map((line, lineIndex) => {
-    const targetWidth = block.width * 0.99;
+    const targetWidth = block.width * (edgeFill ? 1 : 0.99);
     const currentWidth = sourceLineWidths[lineIndex] ?? line.measuredWidth ?? line.renderedWidth ?? line.width;
 
     if (!line.text.trim() || currentWidth >= targetWidth) {
       return line;
     }
 
-    const scaleX = Math.min(1.35, targetWidth / Math.max(1, currentWidth));
+    const scaleX = Math.min(edgeFill ? Number.POSITIVE_INFINITY : 1.35, targetWidth / Math.max(1, currentWidth));
 
     if (scaleX <= 1.005) {
       return line;
@@ -859,21 +1533,45 @@ const applyNewspaperBylineSegments = (
   block: ArticleLayoutTextBlock,
   style: ArticleTextStyle,
 ): ArticleLayoutTextBlock => {
+  // Only NMS can introduce the extra reporter row. Keep the established
+  // publication-line drawing (including its red dot) unchanged.
+  if (getNmsExportRecipe()?.importOptions.reporterNameAboveByline && block.text.includes("\n")) {
+    const texts = block.text.split("\n");
+    return {
+      ...block,
+      lineBoxes: block.lineBoxes.map((line, index) => {
+        const text = texts[index] || line.text;
+        if (index > 0) {
+          return applyNewspaperBylineSegments({ ...block, text, lineBoxes: [line] }, style).lineBoxes[0];
+        }
+        const width = measureRenderedTextWidth(text, style);
+        const fitted = { ...style, fontSize: style.fontSize * Math.min(1, (block.width - 2) / Math.max(1, width)) };
+        const renderedWidth = measureRenderedTextWidth(text, fitted);
+        return {
+          ...line,
+          segments: [{
+            ...line,
+            x: block.x + Math.max(0, (block.width - renderedWidth) / 2),
+            text,
+            width: renderedWidth,
+            style: { ...fitted, align: "left" as const, wrap: "none" as const },
+            measuredWidth: renderedWidth,
+            renderedWidth,
+            measuredFontFamily: fitted.fontFamily,
+            measuredFontSize: fitted.fontSize,
+            measuredFontStyle: fitted.fontStyle ?? "normal",
+            measuredFontWeight: fitted.fontStyle ?? "normal",
+          }],
+        };
+      }),
+    };
+  }
   if (!block.text.includes(BYLINE_SEPARATOR) || block.lineBoxes.length === 0) {
     return block;
   }
 
-  const bylineLines = block.text
-    .split(/\r?\n/u)
-    .map((line) => line.trim())
-    .filter(Boolean);
-  const bylineLineIndex = bylineLines.findIndex((line) => line.includes(BYLINE_SEPARATOR));
-  if (bylineLineIndex < 0) return block;
-
   let fittedStyle = style;
-  // Preserve the established publication/place line exactly. If an unusually
-  // long reporter needs fitting, only its newly-added line is reduced below.
-  const measuredWidth = measureRenderedTextWidth(bylineLines[bylineLineIndex], fittedStyle);
+  const measuredWidth = measureRenderedTextWidth(block.text, fittedStyle);
   if (measuredWidth > block.width) {
     const scale = Math.max(0.72, Math.min(1, (block.width - 2) / Math.max(1, measuredWidth)));
     fittedStyle = {
@@ -882,8 +1580,7 @@ const applyNewspaperBylineSegments = (
       lineHeight: style.lineHeight,
     };
   }
-  const bylineLineText = bylineLines[bylineLineIndex];
-  const [creditText = "", placeText = ""] = bylineLineText.split(BYLINE_SEPARATOR).map((part) => part.trim());
+  const [creditText = "", placeText = ""] = block.text.split(BYLINE_SEPARATOR).map((part) => part.trim());
   const separatorGap = Math.max(1.4, fittedStyle.fontSize * 0.18);
   const dotStyle: ArticleTextStyle = {
     ...fittedStyle,
@@ -903,41 +1600,8 @@ const applyNewspaperBylineSegments = (
     ...block,
     style: fittedStyle,
     lineBoxes: block.lineBoxes.map((line, lineIndex) => {
-      if (lineIndex !== bylineLineIndex) {
-        const lineText = bylineLines[lineIndex] || line.text.trim();
-        let lineStyle = fittedStyle;
-        let lineWidth = measureRenderedTextWidth(lineText, lineStyle);
-        if (lineWidth > block.width) {
-          const scale = Math.max(0.72, Math.min(1, (block.width - 2) / Math.max(1, lineWidth)));
-          lineStyle = {
-            ...fittedStyle,
-            fontSize: Math.max(6, fittedStyle.fontSize * scale),
-            lineHeight: fittedStyle.lineHeight,
-          };
-          lineWidth = measureRenderedTextWidth(lineText, lineStyle);
-        }
-        const lineX = block.x + Math.max(0, (block.width - lineWidth) / 2);
-        return {
-          ...line,
-          text: lineText,
-          style: lineStyle,
-          measuredWidth: lineWidth,
-          renderedWidth: lineWidth,
-          segments: [{
-            x: lineX,
-            y: line.y,
-            width: lineWidth,
-            height: line.height,
-            text: lineText,
-            style: { ...lineStyle, align: "left" as const, wrap: "none" as const },
-            measuredWidth: lineWidth,
-            renderedWidth: lineWidth,
-            measuredFontFamily: lineStyle.fontFamily,
-            measuredFontSize: lineStyle.fontSize,
-            measuredFontStyle: lineStyle.fontStyle ?? "normal",
-            measuredFontWeight: lineStyle.fontStyle ?? "normal",
-          }],
-        };
+      if (lineIndex !== 0) {
+        return line;
       }
       return {
         ...line,
@@ -1183,6 +1847,8 @@ const createCaptionLayout = ({
   typographyControls,
   containerStyles,
   boxOverride,
+  belowImageGap = 10,
+  dynamicBottomHeight = false,
 }: {
   caption: ArticleData["caption"];
   image: { x: number; y: number; width: number; height: number } | null;
@@ -1196,6 +1862,8 @@ const createCaptionLayout = ({
   // pre-carved, non-overlapping region of the image box instead of floating
   // on top of the full photo.
   boxOverride?: { x: number; y: number; width: number; height: number } | null;
+  belowImageGap?: number;
+  dynamicBottomHeight?: boolean;
 }): CaptionLayout | null => {
   const captionText = richTextToPlainText(caption.text).trim();
 
@@ -1211,6 +1879,7 @@ const createCaptionLayout = ({
   const isSideOverlayPosition = caption.position === "overlay-left" || caption.position === "overlay-right";
   const isBottomOverlayPosition =
     caption.position === "overlay-bottom" || caption.position === "overlay-bottom-gradient";
+  const useDynamicBottomHeight = dynamicBottomHeight && isBottomOverlayPosition && !boxOverride;
   const hasCustomCaptionBackground =
     Boolean(caption.captionStyle.backgroundColor) && caption.captionStyle.backgroundColor !== "transparent";
   // Inside-image captions get their own dedicated light panel next to the
@@ -1234,7 +1903,7 @@ const createCaptionLayout = ({
     containerStyles.caption,
     caption.captionStyle.backgroundColor === "transparent" ? undefined : caption.captionStyle.backgroundColor,
   );
-  const verticalPadding = isOverlayPosition ? 4 : 1.5;
+  const verticalPadding = useDynamicBottomHeight ? 2 : isOverlayPosition ? 4 : 1.5;
   const horizontalPadding = isOverlayPosition ? 6 : 0;
 
   captionContainerStyle.framePaddingTop = verticalPadding;
@@ -1247,7 +1916,8 @@ const createCaptionLayout = ({
   // has already carved out an exact strip (boxOverride), use that instead.
   const sideStripWidth = Math.min(170, Math.max(60, imageWidth * 0.4));
   const boxWidth = boxOverride?.width ?? (isSideOverlayPosition ? sideStripWidth : imageWidth);
-  const bottomOverlayHeight = isBottomOverlayPosition ? Math.max(18, imageHeight * 0.2) : null;
+  const bottomOverlayHeight = isBottomOverlayPosition
+    ? useDynamicBottomHeight ? imageHeight * 0.2 : Math.max(18, imageHeight * 0.2) : null;
   const boxHeight = boxOverride?.height ?? bottomOverlayHeight;
   const boxX = boxOverride?.x ?? (!image
     ? 0
@@ -1303,6 +1973,14 @@ const createCaptionLayout = ({
     : 2;
 
   const fullText = captionText;
+  const requiredCaptionHeight = (font: ArticleTextStyle, lines: number) =>
+    Math.ceil(Math.max(0, lines - 1) * getBaselineLineAdvance(getLineHeightPx(font), { gridSize: 1 }) +
+      getLineHeightPx(font)) + verticalPadding * 2 + Math.ceil(font.fontSize * 0.3);
+  // A very short photo cannot hold even one legible row within the ceiling.
+  // Keep its full photo visible rather than paint a clipped caption panel.
+  if (useDynamicBottomHeight && requiredCaptionHeight({ ...captionBaseStyle, fontSize: 4.6, lineHeight: 1 }, 1) > (bottomOverlayHeight ?? 0)) {
+    return null;
+  }
 
   const isEllipsisSupported = (testStyle: ArticleTextStyle) => {
     const widthEllipsis = measureTextWidth({ text: "…", fontFamily: testStyle.fontFamily, fontSize: testStyle.fontSize, fontStyle: testStyle.fontStyle });
@@ -1333,10 +2011,13 @@ const createCaptionLayout = ({
       width: widthLimit,
       style,
     });
+    const fits = (measured: TypographyResult, candidateStyle: ArticleTextStyle, rows: number) =>
+      measured.lines.length <= rows && (!useDynamicBottomHeight ||
+        requiredCaptionHeight(candidateStyle, measured.lines.length) <= (bottomOverlayHeight ?? 0) + 0.001);
 
     let currentStyle = { ...baseStyle };
     let metrics = measure(contentStr, currentStyle);
-    if (metrics.lines.length <= 1) {
+    if (fits(metrics, currentStyle, 1)) {
       return {
         metrics,
         text: contentStr,
@@ -1352,7 +2033,7 @@ const createCaptionLayout = ({
       };
       const oneLineMetrics = measure(contentStr, oneLineStyle);
 
-      if (oneLineMetrics.lines.length <= 1) {
+      if (fits(oneLineMetrics, oneLineStyle, 1)) {
         return {
           metrics: oneLineMetrics,
           text: contentStr,
@@ -1362,7 +2043,7 @@ const createCaptionLayout = ({
       }
     }
 
-    if (metrics.lines.length <= maxLines) {
+    if (fits(metrics, currentStyle, maxLines)) {
       return {
         metrics,
         text: contentStr,
@@ -1396,7 +2077,7 @@ const createCaptionLayout = ({
       };
       metrics = measure(contentStr, currentStyle);
 
-      if (metrics.lines.length <= maxLines) {
+      if (fits(metrics, currentStyle, maxLines)) {
         return {
           metrics,
           text: contentStr,
@@ -1412,7 +2093,7 @@ const createCaptionLayout = ({
       lineHeight: isOverlayPosition ? 1 : 1.24,
     };
     metrics = measure(contentStr, currentStyle);
-    if (metrics.lines.length <= maxLines) {
+    if (fits(metrics, currentStyle, maxLines)) {
       return {
         metrics,
         text: contentStr,
@@ -1421,7 +2102,7 @@ const createCaptionLayout = ({
       };
     }
 
-    if (isOverlayPosition) {
+    if (isOverlayPosition && !useDynamicBottomHeight) {
       return {
         metrics,
         text: contentStr,
@@ -1447,7 +2128,7 @@ const createCaptionLayout = ({
         width: widthLimit,
         style: currentStyle,
       });
-      if (testMetrics.lines.length <= maxLines) {
+      if (fits(testMetrics, currentStyle, maxLines)) {
         return {
           metrics: testMetrics,
           text: testText,
@@ -1475,8 +2156,15 @@ const createCaptionLayout = ({
     lineCount: Math.min(maxCaptionLines, fittedCaption.metrics.lineCount),
     overflow: false,
   };
-  const captionLineAdvance = Math.ceil(fittedCaption.style.fontSize * Math.max(1.28, fittedCaption.style.lineHeight));
-  captionMetrics.consumedHeight = Math.ceil(captionMetrics.lineCount * captionLineAdvance);
+  const captionLineAdvance = useDynamicBottomHeight
+    ? getBaselineLineAdvance(getLineHeightPx(fittedCaption.style), { gridSize: 1 })
+    : Math.ceil(fittedCaption.style.fontSize * Math.max(1.28, fittedCaption.style.lineHeight));
+  captionMetrics.consumedHeight = useDynamicBottomHeight
+    ? Math.ceil(Math.max(0, captionMetrics.lineCount - 1) * captionLineAdvance + getLineHeightPx(fittedCaption.style))
+    : Math.ceil(captionMetrics.lineCount * captionLineAdvance);
+  const bottomPanelHeight = useDynamicBottomHeight
+    ? Math.min(bottomOverlayHeight ?? 0, requiredCaptionHeight(fittedCaption.style, captionMetrics.lineCount))
+    : bottomOverlayHeight;
   // Inside a boxOverride, the text is vertically centered within the full
   // reserved panel rather than hugging one edge of the whole photo.
   const initialY = boxOverride
@@ -1488,16 +2176,16 @@ const createCaptionLayout = ({
         : isBottomOverlayPosition
           ? Math.max(
               imageY,
-              imageY + imageHeight - (boxHeight ?? 0) + Math.max(0, ((boxHeight ?? 0) - (captionMetrics.consumedHeight + verticalPadding * 2)) / 2),
+              imageY + imageHeight - (bottomPanelHeight ?? 0) + Math.max(0, ((bottomPanelHeight ?? 0) - (captionMetrics.consumedHeight + verticalPadding * 2)) / 2),
             )
-          : Math.max(imageY + imageHeight + 10, fallbackY); // below-image (the common case) — gap raised 6->10, still sitting close after 3 rounds of "still sticking" reports
+          : Math.max(imageY + imageHeight + belowImageGap, fallbackY);
   // The panel itself always fills the full reserved box (so the light
   // background covers the whole strip and stays put at the box's top-left),
   // even though the text inside is vertically centered and may be shorter.
   const panelY = boxOverride
     ? boxOverride.y
-    : bottomOverlayHeight
-      ? Math.max(imageY, imageY + imageHeight - bottomOverlayHeight)
+    : bottomPanelHeight
+      ? Math.max(imageY, imageY + imageHeight - bottomPanelHeight)
       : initialY;
   // Devanagari matras and descenders (ी, ृ, ड़) paint below the nominal line
   // advance. The renderer hard-clips the caption to this frame, so without a
@@ -1505,8 +2193,8 @@ const createCaptionLayout = ({
   const captionDescenderAllowance = Math.ceil(fittedCaption.style.fontSize * 0.3);
   const captionFrameHeight = boxOverride
     ? boxOverride.height
-    : bottomOverlayHeight
-      ? bottomOverlayHeight
+    : bottomPanelHeight
+      ? bottomPanelHeight
     : Math.ceil(
         captionMetrics.consumedHeight +
           captionContainerStyle.framePaddingTop +
@@ -1657,6 +2345,12 @@ const createBodyColumns = (
   nativeBodyJustifyText = false,
   preserveBodyLineAdvance = false,
   contentLanguage: SentenceBoundaryLanguage = "hindi",
+  alignEnglishBodyRows = false,
+  preserveReclaimedFooterRows = 0,
+  minimumFooterSplitWords = 4,
+  fitManualTypographyFooter = false,
+  preserveNaturalSpacing = false,
+  preserveTypography = false,
 ) => {
   const enableEnglishHyphenation =
     enableEnglishBodyHyphenation &&
@@ -1664,7 +2358,7 @@ const createBodyColumns = (
     typographyControls.bodyJustifyEngineMode === "browser";
   const normContent = normalizeRunBoundaries(content);
   const sentenceBoundaryOptions = { language: contentLanguage };
-  const baseLineHeightPx = getBaselineLineAdvance(getLineHeightPx(resolvedBodyStyle), baselineGrid);
+  const baseLineHeightPx = preserveTypography ? getLineHeightPx(resolvedBodyStyle) : getBaselineLineAdvance(getLineHeightPx(resolvedBodyStyle), baselineGrid);
   const { usableRegions } = partitionRegionsByUsability({
     regions,
     lineHeight: baseLineHeightPx,
@@ -1776,7 +2470,7 @@ const createBodyColumns = (
   if (flow.overflow) {
     const fullText = activeText.trim();
     const visibleLines = flow.visibleLines;
-    const cutoffIndex = findCutoffIndexInFullText(visibleLines, fullText);
+    const cutoffIndex = findCutoffIndexInFullText(visibleLines, fullText, preserveNaturalSpacing);
 
     if (cutoffIndex >= 0 && !isAlreadyAtSentenceEnd(fullText, cutoffIndex, visibleLines, sentenceBoundaryOptions)) {
       const nextBoundary = findNextSentenceBoundary(fullText, cutoffIndex, sentenceBoundaryOptions);
@@ -1821,7 +2515,7 @@ const createBodyColumns = (
         ];
 
 
-        for (const passStyle of compressionPasses) {
+        for (const passStyle of preserveTypography ? [] : compressionPasses) {
           const passLineHeightPx = getBaselineLineAdvance(getLineHeightPx(passStyle), baselineGrid);
           const passMetrics = wrapBodyText(nextSentenceText, passStyle, passLineHeightPx);
           const passFlow = flowLinesThroughRegions({
@@ -1913,7 +2607,7 @@ const createBodyColumns = (
    *     horizontally, because the extra copy will not fit at natural width.
    * Either way the box ends on a real sentence, never mid-thought.
    */
-  if (nativeBodyJustifyText && !flow.overflow) {
+  if (!preserveTypography && (nativeBodyJustifyText || alignEnglishBodyRows) && !flow.overflow) {
     const fullSourceText = text.trim();
     // Pinned to the grid: whatever the passes above may have done to leading
     // to make the story fit, the rows of this template are set on the page's
@@ -2034,7 +2728,9 @@ const createBodyColumns = (
   }
 
   // Final polish pass: use leftover height before accepting visible blank space.
-  if (!flow.overflow) {
+  // Sandbox uses the same final copyfit, with bounded horizontal adjustments
+  // so sentence rollback closes column gaps without spreading words too far.
+  if (!preserveTypography && !flow.overflow) {
     const remainingBlankLines = Math.max(0, flow.totalCapacity - flow.visibleLineCount);
 
     // No upper bound. Any ceiling here means the boxes that need help most get none: once
@@ -2069,8 +2765,8 @@ const createBodyColumns = (
       // to ending on a complete sentence instead of mid-thought.
       const wideGap = remainingBlankLines > 5;
       const maxLineHeightBoost = remainingBlankLines <= 2 ? 0.02 : remainingBlankLines <= 5 ? 0.04 : 0.06;
-      const maxTrackBoost = fontSizePx * (remainingBlankLines <= 2 ? 0.05 : remainingBlankLines <= 5 ? 0.12 : 0.3);
-      const maxWordBoost = fontSizePx * (remainingBlankLines <= 2 ? 0.1 : remainingBlankLines <= 5 ? 0.25 : 0.6);
+      const maxTrackBoost = fontSizePx * (preserveNaturalSpacing ? 0.05 : remainingBlankLines <= 2 ? 0.05 : remainingBlankLines <= 5 ? 0.12 : 0.3);
+      const maxWordBoost = fontSizePx * (preserveNaturalSpacing ? 0.1 : remainingBlankLines <= 2 ? 0.1 : remainingBlankLines <= 5 ? 0.25 : 0.6);
       const targetLhBoost = Math.min(maxLineHeightBoost, Math.max(0, adaptiveRatio));
 
       let bestExpandStyle = activeBodyStyle;
@@ -2087,11 +2783,11 @@ const createBodyColumns = (
       // close its own gap would drop every row out of line with the column
       // beside it. Those pages close gaps with the horizontal levers below
       // (and with the sentence-appending copyfit above) instead.
-      const lineBoosts = nativeBodyJustifyText
+      const lineBoosts = nativeBodyJustifyText || contentLanguage === "english"
         ? [0]
         : Array.from(new Set([...stepsFrom(maxLineHeightBoost, 4), targetLhBoost, 0])).sort((x, y) => y - x);
-      const wordBoosts = stepsFrom(maxWordBoost, wideGap ? 10 : 6);
-      const trackBoosts = stepsFrom(maxTrackBoost, wideGap ? 10 : 6);
+      const wordBoosts = stepsFrom(maxWordBoost, preserveNaturalSpacing ? 3 : wideGap ? 10 : 6);
+      const trackBoosts = stepsFrom(maxTrackBoost, preserveNaturalSpacing ? 3 : wideGap ? 10 : 6);
 
       for (const lhBoost of lineBoosts) {
         for (const wordBoost of wordBoosts) {
@@ -2194,7 +2890,38 @@ const createBodyColumns = (
       usabilityRules,
     });
   }
-  const bodyWrappedLines = metrics.wrappedLines;
+  const bodyWrappedLines = [...metrics.wrappedLines];
+  const extraLineBreaks: number[] = [];
+  // Reclaiming top grid rows can leave a small remainder at the foot after
+  // normal sentence/tracking fitting. Reflow real words from the fullest
+  // lines before accepting that small remainder; never duplicate copy or
+  // change the shared leading, font size or photo geometry. The limit is
+  // derived from the rows reclaimed for this article plus copyfit rounding.
+  // Manual size edits can also leave a small remainder after sentence fitting.
+  // Rebreak real words for at most 5% of capacity; substantially short copy
+  // stays short rather than being padded, repeated or vertically stretched.
+  const footerRowBudget = Math.max(preserveReclaimedFooterRows,
+    fitManualTypographyFooter ? Math.max(2, Math.floor(flow.totalCapacity * 0.05)) : 0);
+  if (footerRowBudget && !flow.overflow) {
+    const missingRows = flow.totalCapacity - flow.visibleLineCount;
+    if (missingRows > 0 && missingRows <= footerRowBudget) {
+      for (let added = 0; added < missingRows; added++) {
+        let selected = -1, bestWordCount = minimumFooterSplitWords - 1;
+        for (const [index, line] of bodyWrappedLines.entries()) {
+          const wordCount = line.trim().split(/\s+/u).length;
+          if (wordCount > bestWordCount) { selected = index; bestWordCount = wordCount; }
+        }
+        if (selected < 0) break;
+        const words = bodyWrappedLines[selected].trim().split(/\s+/u);
+        const split = Math.floor(words.length / 2);
+        bodyWrappedLines.splice(selected, 1, words.slice(0, split).join(" "), words.slice(split).join(" "));
+        extraLineBreaks.push(selected);
+      }
+      if (extraLineBreaks.length) flow = flowLinesThroughRegions({
+        wrappedLines: bodyWrappedLines, lineHeight: activeLineHeightPx, regions, usabilityRules,
+      });
+    }
+  }
   const bodyParagraphs = splitBodyParagraphs(normContent);
   const paragraphLineStarts = bodyParagraphs.reduce<number[]>((starts, paragraph, paragraphIndex) => {
     if (paragraphIndex === 0) {
@@ -2209,6 +2936,11 @@ const createBodyColumns = (
 
     return [...starts, previousStart + previousLineCount];
   }, []);
+  for (const splitIndex of extraLineBreaks) {
+    for (let index = 0; index < paragraphLineStarts.length; index++) {
+      if (paragraphLineStarts[index] > splitIndex) paragraphLineStarts[index]++;
+    }
+  }
   const getParagraphIndexForSourceLine = (sourceIndex: number) => {
     let paragraphIndex = 0;
 
@@ -2327,7 +3059,7 @@ const createBodyColumns = (
           measuredWidth: word.width,
           renderedWidth: word.width,
           scaleX: 1,
-          constrainWidth: !constrainBodySegments ? false : true,
+          constrainWidth: contentLanguage === "english" || constrainBodySegments,
           measuredFontFamily: activeBodyStyle.fontFamily,
           measuredFontSize: activeBodyStyle.fontSize,
           measuredFontStyle: bodyMeasuredFontStyle,
@@ -2378,11 +3110,14 @@ const createBodyColumns = (
   // wide enough to feather one column's leading far out of step with its neighbours — the
   // visible inconsistency that trades one defect for another. At 0.08 it only absorbs the
   // sub-line remainder the copyfitter cannot reach, which stays imperceptible.
-  const justifiedColumns = justifyColumnsVertically({
-    columns,
-    maxAdjustmentRatio: verticalJustificationMaxAdjustmentRatio,
-    baselineGridSize: baselineGrid.gridSize,
-  }).columns;
+  const justifiedColumns =
+    contentLanguage === "english" || preserveTypography
+      ? columns
+      : justifyColumnsVertically({
+          columns,
+          maxAdjustmentRatio: verticalJustificationMaxAdjustmentRatio,
+          baselineGridSize: baselineGrid.gridSize,
+        }).columns;
 
 
   return {
@@ -2544,7 +3279,7 @@ function composeArticleBoxPass(
   const headlineRichSource = usesNarrowTitle ? articleData.subheadline : articleData.headline;
   const headlineText = usesNarrowTitle
     ? narrowTitleText
-    : isSingleColumnHeadlineBox
+    : isSingleColumnHeadlineBox && !settings.sandbox
       ? truncateHeadlineWords(
           stripHeadingTerminator(richTextToPlainText(articleData.headline)),
           SINGLE_COLUMN_HEADLINE_MAX_WORDS,
@@ -2748,6 +3483,8 @@ function composeArticleBoxPass(
   const priority = articleBox.priority ?? "secondary";
   const typographyDefaults = getDefaultStoryTypographySettings(priority);
   const typographySettings: StoryTypographySettings = {
+    headlineFontFamily: articleBox.headlineFontFamily,
+    fontSizeOverrides: articleBox.fontSizeOverrides,
     headlineFontSize: articleBox.headlineFontSize ?? typographyDefaults.headlineFontSize,
     subheadlineFontSize: articleBox.subheadlineFontSize ?? typographyDefaults.subheadlineFontSize,
     bodyFontSize: fitOverrides.bodyFontSize ?? articleBox.bodyFontSize ?? typographyDefaults.bodyFontSize,
@@ -2809,12 +3546,12 @@ function composeArticleBoxPass(
   }
 
   // If the article box is too short, disable the image to prevent the first column from being entirely consumed by the headline and image.
-  if (articleBox.height < 220) {
+  if (articleBox.height < 220 && !settings.sandbox?.imageBounds) {
     imageSettings.imageEnabled = false;
   }
 
   const hasImage = imageSettings.imageEnabled;
-  const showSubheadline = hierarchyStyle?.showSubheadline ?? true;
+  const showSubheadline = settings.sandbox ? !settings.suppressSubheadline : hierarchyStyle?.showSubheadline ?? true;
   // An article composes in box-local coordinates. Phasing its grid by the box's
   // own offset within the page grid is what makes body lines in adjacent columns
   // land on the same rungs; without it each box starts a fresh grid at its own
@@ -2830,6 +3567,9 @@ function composeArticleBoxPass(
   const templateStoryNumber = (articleBox as any).templateStoryNumber;
   const editorialStoryNumber = Number(templateStoryNumber);
   const editorialTemplateId = settings.editorialTemplateId;
+  const isAbhivyaktiEditorial =
+    Boolean(settings.editorialPageStyle) && editorialTemplateId === "CliffEditorial8A";
+  const isAbhivyaktiStory4 = isAbhivyaktiEditorial && editorialStoryNumber === 4;
   const usesLegacyEditorialFurniture =
     Boolean(settings.editorialPageStyle) &&
     (!editorialTemplateId ||
@@ -2880,13 +3620,23 @@ function composeArticleBoxPass(
     !isHealthDeskKicker &&
     !isVicharManthanBandKicker &&
     ((articleData.badgeKickerEnabled ?? false) && kickerWidthRatio < 0.45 && articleBox.height < 800);
+  const hideEnglishIndianInsideBadge = isNarrowKicker && Boolean(settings.insidePageStyle) &&
+    !settings.frontPageStyle && !settings.editorialPageStyle &&
+    isCompactEnglishIndianInsidePage(editorialTemplateId, "inside", articleBox.contentLanguage);
+  if (hideEnglishIndianInsideBadge) {
+    // Reclaim the badge's vertical flow before fitting the headline. Preserve
+    // source copy, the existing horizontal inset and the article outline.
+    articleData = { ...articleData, kicker: { ...articleData.kicker, enabled: false } };
+  }
   // Extra inset on top of ARTICLE_PADDING.left/right for narrow badge boxes.
   // Kept so their total inset stays 12pt (8 + 4) — unchanged from before the
   // base horizontal padding existed, so the badge layout is unaffected.
   const horizontalPadding = isNarrowKicker ? 4 : 0;
   // A front page composes on its own padding — small, but enough that no line of
   // text lands on a box edge or a tint outline.
-  const boxPadding = houseStyle?.padding ?? ARTICLE_PADDING;
+  const boxPadding = settings.sandbox
+    ? (settings.sandbox.useHousePadding && houseStyle ? houseStyle.padding : { top: settings.sandbox.padding, right: settings.sandbox.padding, bottom: settings.sandbox.padding, left: settings.sandbox.padding })
+    : houseStyle?.padding ?? ARTICLE_PADDING;
   const inset = boxPadding.left + horizontalPadding;
   const topInset = boxPadding.top;
   const bottomInset = boxPadding.bottom;
@@ -2907,6 +3657,14 @@ function composeArticleBoxPass(
     priority === "major" &&
     articleBox.width / PAGE_CONTENT_WIDTH_PT >= 0.72 &&
     articleBox.y > DEFAULT_PAGE_MASTER.height * 72 * 0.55;
+  // English front and inside pages omit the plain topic line before any
+  // headline fitting or vertical flow so its height and gap are reclaimed.
+  // Keep the source data intact for Hindi and retain both badge treatments.
+  if ((settings.frontPageStyle || settings.insidePageStyle) && !settings.editorialPageStyle &&
+      articleBox.contentLanguage === "english" && kickerWidthRatio >= 0.45 && !isLeaderRail &&
+      !isNarrowKicker && !isWideBottomFrontPackage && articleData.kicker.enabled) {
+    articleData = { ...articleData, kicker: { ...articleData.kicker, enabled: false } };
+  }
   const isFrontPageTwoColumnBox =
     Boolean(settings.frontPageStyle) && storyColumnSpan === 2 && !isWideBottomFrontPackage;
   const roundedFrameColumnSpan = Number.isFinite(frameColumnSpan)
@@ -3020,6 +3778,8 @@ function composeArticleBoxPass(
           : hierarchyConfig.maxFontSize,
   );
   const headlineMinFontSize = isShortEightColumnNarrowBox || isFullWidthEightColumnBox ? 6.5 : isSingleColumnBox ? 12 : 8;
+  const cliffDual = settings.editorialTemplateId === CLIFF_DUAL_SECTION_ID;
+  if (cliffDual) headlineMaxFontSize = Math.max(12, articleBox.headlineFontSize || 28);
   const subheadlineFontSize = clamp(
     Math.round(headlineMaxFontSize * hierarchyConfig.subheadlineSizeRatio),
     10,
@@ -3032,18 +3792,13 @@ function composeArticleBoxPass(
   // contentLanguage being "english" (set only by the newswire import path
   // for stories actually fetched in English), so Hindi/Devanagari body copy
   // -- on Youth UPDATE's own front page included -- is completely unaffected.
-  // cliffdemo3 NMS export only: the bundle recipe may name a different Hindi
-  // body face (e.g. Cliff Noto Sans Devanagari). Wizard sessions never reach
-  // this branch -- they keep the ExtraCondensed body exactly as before.
+  // Hindi wizard body is Cliff Noto Sans Devanagari 400 (same face the
+  // server PDF uses). An NMS recipe may still name a different Hindi body.
   const nmsExportBodyFamily = getNmsExportRecipe()?.fonts.body.hindi;
-  const usesNmsRecipeBody =
-    Boolean(nmsExportBodyFamily) && nmsExportBodyFamily !== "Cliff Noto Serif Devanagari ExtraCondensed";
   const bodyFontFamily =
     articleBox.contentLanguage === "english"
       ? settings.youthUpdateEnglishBodyFontFamily ?? ENGLISH_NEWSPAPER_BODY_FONT_FAMILY
-      : usesNmsRecipeBody
-        ? String(nmsExportBodyFamily)
-        : getNewspaperFontStack("bodySerifCondensed");
+      : nmsExportBodyFamily || getNewspaperFontStack("sans");
   const editorialStyles = createEditorialStyles({
     priority,
     headlineSize: headlineMaxFontSize,
@@ -3070,9 +3825,10 @@ function composeArticleBoxPass(
   const headlineStyle = {
     ...editorialStyles.headline,
     fontFamily: selectedHeadlineFont.fontFamily,
-    fontStyle: getNmsExportRecipe()
-      ? resolveNewspaperCanvasFontStyle(selectedHeadlineFont.fontFamily, selectedHeadlineFont.fontStyle)
-      : selectedHeadlineFont.fontStyle,
+    fontStyle: resolveNewspaperCanvasFontStyle(
+      selectedHeadlineFont.fontFamily,
+      selectedHeadlineFont.fontStyle,
+    ),
     ...(isWideBottomFrontPackage
       ? { lineHeight: 1.12 }
       : isFrontPageTwoColumnBox
@@ -3082,8 +3838,6 @@ function composeArticleBoxPass(
           : {}),
     ...(isEditorialBox2
       ? {
-          fontFamily: getNewspaperFontStack("editorialHeadline"),
-          fontStyle: "400",
           lineHeight: Math.min(editorialStyles.headline.lineHeight, 1.02),
         }
       : {}),
@@ -3109,14 +3863,22 @@ function composeArticleBoxPass(
       fontSize: editorialStyles.headline.fontSize,
     }),
   };
+  if (cliffDual && articleBox.contentLanguage === "english") {
+    const number = editorialStoryNumber || 1;
+    headlineStyle.fontFamily = [3, 4, 5].includes(number) ? '"Anton", sans-serif' : '"Tinos", "Times New Roman", serif';
+    headlineStyle.fontStyle = number === 2 ? `italic ${typographySettings.headlineWeight}` : typographySettings.headlineWeight;
+    headlineStyle.lineHeight = number === 3 || number === 5 ? 1.15 : 1.25;
+  }
   // A front page sets every column of body copy in one size and one leading, so
   // that snapping to the shared grid actually lands the baselines together —
   // see `FrontPageArticleStyle.bodyType`. Inside pages keep the per-priority
   // body sizes the hierarchy hands out.
-  const pinnedBodyType = houseStyle?.bodyType;
+  const pinnedBodyType = cliffDual && houseStyle?.bodyType
+    ? { ...houseStyle.bodyType, fontSizePt: typographySettings.bodyFontSize } : houseStyle?.bodyType;
+  const englishBodyFontSizeReductionPt = 1.3;
   const bodyFontSize = pinnedBodyType?.fontSizePt ?? editorialStyles.body.fontSize;
   const resolvedBodyFontSize = articleBox.contentLanguage === "english"
-    ? bodyFontSize
+    ? Math.max(8, bodyFontSize - englishBodyFontSizeReductionPt)
     : Math.max(8, bodyFontSize - 1);
   const resolvedBodyStyle = {
     ...editorialStyles.body,
@@ -3126,7 +3888,7 @@ function composeArticleBoxPass(
           lineHeight: isLowerFrontPagePackage ? 11 / pinnedBodyType.fontSizePt : pinnedBodyType.lineHeight,
         }
       : { fontSize: resolvedBodyFontSize }),
-    ...(articleBox.contentLanguage === "english" ? {} : { fontStyle: usesNmsRecipeBody ? "400" : "550" }),
+    fontStyle: cliffDual ? "400" : articleBox.contentLanguage === "english" ? "550" : "400",
     align: typographyControls.bodyAlignment,
     letterSpacing: resolveCharacterSpacing({
       tracking: typographyControls.bodyTracking,
@@ -3135,6 +3897,29 @@ function composeArticleBoxPass(
     }),
     wordSpacing: typographyControls.wordSpacing,
   };
+  if (typographySettings.headlineFontFamily) {
+    headlineStyle.fontFamily = typographySettings.headlineFontFamily;
+    headlineStyle.fontStyle = resolveNewspaperCanvasFontStyle(headlineStyle.fontFamily, typographySettings.headlineWeight);
+  }
+  if (typographySettings.fontSizeOverrides?.body !== undefined) {
+    const nativeBodyAdvance = getBaselineLineAdvance(getLineHeightPx(resolvedBodyStyle), baselineGrid);
+    resolvedBodyStyle.fontSize = typographySettings.fontSizeOverrides.body;
+    // The size control resolves auto leading to 1em. Rounding that down on a
+    // 6pt grid turns 8pt text into 6pt rows. Inside-page auto leading keeps
+    // the existing page rhythm and grows to a safe rung for larger glyphs.
+    resolvedBodyStyle.lineHeight = settings.insidePageStyle && !settings.frontPageStyle &&
+      !settings.editorialPageStyle && articleBox.contentLanguage === "english" &&
+      (typographySettings.bodyLineHeightMode ?? "auto") === "auto"
+      ? Math.max(nativeBodyAdvance,
+          snapMeasurementToBaseline(resolvedBodyStyle.fontSize, baselineGrid, "ceil")) / resolvedBodyStyle.fontSize
+      : typographySettings.bodyLineHeight;
+  }
+  if (settings.sandbox) {
+    if (settings.sandbox.bodyTextStyle) Object.assign(resolvedBodyStyle, settings.sandbox.bodyTextStyle);
+    const ink=measureTextInkMetrics({text:bodyText,...resolvedBodyStyle});
+    if(ink&&!settings.sandbox.preserveBodyTypography) resolvedBodyStyle.lineHeight=Math.max(resolvedBodyStyle.lineHeight,
+      Math.ceil((ink.actualAscent+ink.actualDescent+.6)/.92)/resolvedBodyStyle.fontSize);
+  }
   let headlineMetrics = fitHeadline({
     text: headlineText,
     width: headlineMeasureWidth,
@@ -3355,7 +4140,7 @@ function composeArticleBoxPass(
   const isLowHeightWideBox =
     boxColumnSpan >= 3 && boxColumnSpan <= 6 && articleBox.height < LOW_HEIGHT_BULLET_THRESHOLD_PT;
   const shouldShowInlineSubheadline = !settings.suppressInlineSubheadings && !isTooLow && !isLowHeightWideBox && !fitOverrides.suppressInlineSubheadline && (articleData.inlineSubheadingEnabled ?? false) && isCompactStoryOrNoStrip && candidateBullets.length > 0;
-  const hasSubheadlineText = !isTooLow && !shouldShowInlineSubheadline && showSubheadline && subheadlineText.trim().length > 0;
+  const hasSubheadlineText = (Boolean(settings.sandbox) || !isTooLow) && !shouldShowInlineSubheadline && showSubheadline && subheadlineText.trim().length > 0;
 
   // ── Headline Trim for Oversized Non-Lead Headlines ────────────────────────
   // calculateHeadlineImportanceScore (HeadlineHierarchyEngine) weights column
@@ -3479,6 +4264,204 @@ function composeArticleBoxPass(
 
     if (!singleLineFit.overflow && singleLineFit.lineCount === 1) {
       headlineMetrics = singleLineFit;
+    }
+  }
+
+  if (cliffDual && articleBox.contentLanguage === "english") {
+    headlineMetrics = fitCliffDualSectionHeadline({ text: headlineText, width: headlineMeasureWidth,
+      style: { ...headlineStyle, letterSpacing: resolveCharacterSpacing({ tracking: typographyControls.headlineTracking,
+        letterSpacing: typographyControls.headlineLetterSpacing, fontSize: headlineMaxFontSize }) },
+      maxFontSize: headlineMaxFontSize, preferSingleLine: [3, 5].includes(editorialStoryNumber),
+      heightBudget: articleBox.height * (headlineHeightBudget || .25), fallback: headlineMetrics });
+  }
+
+  // A wider gutter on the editorial and inside pages.
+  //
+  // The editorial page needed it because its columns are narrower and at 6.05pt
+  // the copy ran together. The inside page needs it for a different reason: it
+  // draws a hairline rule down each gutter, and a rule centred in 6.05pt leaves
+  // barely 2.5pt of air either side, which reads worse than no rule at all.
+  //
+  // The front page keeps COLUMN_GAP exactly — it carries no rules and is signed
+  // off, and widening its gutter would re-break every line on the page.
+  const baseColumnGap =
+    settings.editorialPageStyle || settings.insidePageStyle ? EDITORIAL_COLUMN_GAP : COLUMN_GAP;
+  // Compact only the English mixed-category body columns. Frame geometry,
+  // the page/master gutter and other layout/language policies stay intact.
+  const columnGap = settings.sandbox?.gutter ?? (cliffDual && articleBox.contentLanguage === "english" ? 7
+    : cliffDual ? (editorialStoryNumber === 3 ? 16.95 : 11.27) : isEightColumnTemplate
+    ? Math.max(baseColumnGap, EIGHT_COLUMN_BODY_COLUMN_GAP)
+    : baseColumnGap);
+  const requestedColumnSource =
+    isEightColumnTemplate && roundedFrameColumnSpan <= 2
+      ? 1
+      : isEightColumnTemplate && Number.isFinite(frameColumnSpan) && roundedFrameColumnSpan > 2
+      ? Math.max(articleData.columnCount, frameColumnSpan)
+      : articleData.columnCount;
+  const requestedColumnCount = clamp(Math.round(requestedColumnSource), 1, 8);
+  const minReadableColumnWidth = settings.sandbox ? 15 * MM_TO_POINTS : isEightColumnTemplate
+    ? EIGHT_COLUMN_MIN_BODY_COLUMN_WIDTH
+    : MIN_BODY_COLUMN_WIDTH;
+  const safeColumnCount = getReadableColumnCount(requestedColumnCount, contentWidth, columnGap, minReadableColumnWidth);
+  // On a front page a photo never spans every column of a multi-column box —
+  // there is always a column of text running beside it, so a 2-column box gets a
+  // 1-column photo rather than a full-width band across the top.
+  const imageColumnCeiling =
+    houseStyle?.alwaysLeaveTextColumnBesideImage && safeColumnCount >= 2
+      ? safeColumnCount - 1
+      : Math.max(1, safeColumnCount);
+  const requestedImageColumnSpan = clamp(
+    Math.round(imageSettings.imageColumnSpan),
+    1,
+    Math.max(1, Math.min(imageColumnCeiling, safeColumnCount)),
+  );
+  const columnWidth =
+    (contentWidth - columnGap * Math.max(0, safeColumnCount - 1)) / safeColumnCount;
+  const safeImageColumnSpan = imageSettings.autoSizeImage
+    ? getReadableImageColumnSpan(requestedImageColumnSpan, safeColumnCount, columnWidth)
+    : requestedImageColumnSpan;
+  const hasHeadlineBackground = containerStyles.headline.containerBackgroundColor && containerStyles.headline.containerBackgroundColor !== "transparent";
+  // A ruled headline box is just as visible with a transparent ground as with
+  // a tinted one, and its inside margin has to be respected either way. Mirrors
+  // ContainerBackgroundEngine's own `hasVisibleContainer`, which is what
+  // decides whether the frame is drawn at all -- reading only the background
+  // would leave a border-only box printing with its rule through the type.
+  // False for every box that does not opt in, which today is all of them bar
+  // AkhandVicharManthan6A's English foot band.
+  const headlineSitsInBox = Boolean(
+    containerStyles.headline.frameMode !== "none" &&
+      containerStyles.headline.mode !== "transparent" &&
+      containerStyles.headline.mode !== "none" &&
+      (hasHeadlineBackground ||
+        (containerStyles.headline.containerBorderWidth > 0 &&
+          containerStyles.headline.containerBorderColor !== "transparent")),
+  );
+  // Wide English packages with two text columns beside a right-hand photo
+  // need Latin leading; the larger shared default also accommodates Hindi.
+  const compactEnglishWideHeadline = Boolean(
+    settings.insidePageStyle && !settings.frontPageStyle && !settings.editorialPageStyle &&
+    articleBox.contentLanguage === "english" && storyColumnSpan >= 5 && hasImage &&
+    safeColumnCount - safeImageColumnSpan >= 2 && !headlineSitsInBox && !hasSubheadlineText &&
+    !settings.tightBylineToBodyGap && !settings.enableFactBox && !settings.enablePullQuote &&
+    !settings.reservedRegions?.length && !(articleData.editorPortraitUrl ?? "").trim() &&
+    ["top-right", "right"].includes(imageSettings.imageAlignment) &&
+    (!imageSettings.imageColumnStart || imageSettings.imageColumnStart < 1 ||
+      Math.round(imageSettings.imageColumnStart) >= 3) &&
+    ["rectangular", "newspaper"].includes(imageSettings.imageWrapMode) &&
+    (!imageSettings.imageShapeType || imageSettings.imageShapeType === "rectangle"),
+  );
+  let reclaimedEnglishHeadlineRows = 0;
+  if (compactEnglishWideHeadline) {
+    const ink = headlineMetrics.lines.map(line => measureTextInkMetrics({
+      text: line.text, fontFamily: headlineStyle.fontFamily,
+      fontStyle: headlineStyle.fontStyle, fontSize: headlineMetrics.fontSize,
+    }));
+    if (ink.length && ink.every(metrics => metrics !== null)) {
+      const safeAdvance = Math.max(...ink.slice(1).map((metrics, index) =>
+        ink[index]!.actualDescent + metrics!.actualAscent + 4), 0);
+      headlineStyle.lineHeight = Math.min(headlineStyle.lineHeight,
+        Math.max(1.08, safeAdvance / headlineMetrics.fontSize));
+      const height = headlineMetrics.lineCount * getLineHeightPx({
+        ...headlineStyle, fontSize: headlineMetrics.fontSize,
+      });
+      reclaimedEnglishHeadlineRows = Math.ceil(Math.max(0, headlineMetrics.consumedHeight - height) /
+        getBaselineLineAdvance(getLineHeightPx(resolvedBodyStyle), baselineGrid)) * safeColumnCount;
+      headlineMetrics = { ...headlineMetrics, consumedHeight: height, paragraphHeight: height };
+    }
+  }
+
+  // Automatic layout policies stay unchanged until the user chooses a size.
+  // Re-measure at that exact size after all automatic fitting/growth passes.
+  if (typographySettings.fontSizeOverrides?.headline !== undefined) {
+    let fontSize = typographySettings.fontSizeOverrides.headline;
+    const measure=(size:number)=>measureParagraph({text:headlineText,width:headlineMeasureWidth,
+      fontFamily:headlineStyle.fontFamily,fontStyle:headlineStyle.fontStyle,fontSize:size,lineHeight:headlineStyle.lineHeight});
+    let measured=measure(fontSize);
+    if(settings.sandbox && measured.consumedHeight>articleBox.height*.45) {
+      let low=Math.min(6,fontSize),high=fontSize;
+      for(let i=0;i<12;i++){const size=(low+high)/2,candidate=measure(size);if(candidate.consumedHeight<=articleBox.height*.45)low=size;else high=size;}
+      fontSize=Math.floor(low*2)/2;measured=measure(fontSize);
+    }
+    headlineMetrics = { ...headlineMetrics, ...measured, fontSize };
+  }
+
+  // Measure the enabled deck together with the title. The fixed photo must
+  // clear the complete heading stack, including the deck's frame padding.
+  const measureSandboxSubheadline = (headlineSize: number) => {
+    const maxSize = typographySettings.fontSizeOverrides?.subheadline ??
+      Math.min(editorialStyles.subheadline.fontSize, Math.max(9, Math.floor(headlineSize * .55)));
+    const padding = articleData.subheadlineBanner.mode === "none" ? 0 :
+      (articleData.subheadlineBanner.padding ?? 5) + (articleData.subheadlineBanner.borderWidth ?? .8);
+    let fontSize = maxSize;
+    const measure = (size: number) => {
+      const style = { ...editorialStyles.subheadline, fontSize: size,
+        lineHeight: settings.sandbox ? 1.15 : editorialStyles.subheadline.lineHeight,
+        letterSpacing: resolveCharacterSpacing({ tracking: typographyControls.subheadlineTracking,
+          letterSpacing: typographyControls.subheadlineLetterSpacing, fontSize: size }) };
+      return { style, metrics: measureArticleParagraph({ content: stripHeadingTerminatorFromRichText(articleData.subheadline),
+        text: subheadlineText, width: Math.max(1, contentWidth - padding * 2), style }) };
+    };
+    let measured = measure(fontSize);
+    // A Sandbox deck is one complete line. An authored size is its ceiling;
+    // fitting changes the size rather than clipping or dropping source words.
+    if (settings.sandbox && (measured.metrics.lineCount > 1 || measured.metrics.overflow)) {
+      let low = .5, high = fontSize;
+      measured = measure(low);
+      for (let attempt = 0; attempt < 16; attempt++) {
+        fontSize = (low + high) / 2;
+        const candidate = measure(fontSize);
+        if (candidate.metrics.lineCount > 1 || candidate.metrics.overflow) high = fontSize;
+        else { low = fontSize; measured = candidate; }
+        if (high - low < .01) break;
+      }
+    } else if (typographySettings.fontSizeOverrides?.subheadline === undefined) {
+      while (measured.metrics.lineCount > 2 && fontSize > 8) {
+        fontSize = Math.max(8, fontSize - .25);
+        measured = measure(fontSize);
+      }
+    }
+    const top = Math.max(padding, containerStyles.subheadline.framePaddingTop ?? 0) +
+      (articleData.subheadlineBanner.mode !== "none" ? Math.max(4, Math.round(fontSize * .15)) : 0);
+    const bottom = Math.max(padding, containerStyles.subheadline.framePaddingBottom ?? 0);
+    return { ...measured, top, bottom };
+  };
+  const authoredPhoto = hasImage ? settings.sandbox?.imageBounds : undefined;
+  if (authoredPhoto && headlineText && typographySettings.fontSizeOverrides?.headline === undefined) {
+    const clearance = settings.sandbox?.imageClearance?.top ?? 0;
+    const available = authoredPhoto.y - topInset - clearance - 2;
+    const framePadding = (size: number) => headlineSitsInBox
+      ? Math.max(containerStyles.headline.framePaddingTop ?? 0, Math.round(size * .18)) +
+        Math.max(containerStyles.headline.framePaddingBottom ?? 0, Math.round(size * .18))
+      : (containerStyles.headline.framePaddingTop ?? 0) + (containerStyles.headline.framePaddingBottom ?? 0);
+    const headingHeight = (metrics: typeof headlineMetrics) => {
+      const credit = settings.sandbox && !settings.suppressByline ? formatByline(settings.sandbox?.bylineMetadata ?? articleData) : "";
+      const creditSize = settings.sandbox?.bylineFontSize ?? 8.5;
+      const reserve = credit ? measureParagraph({text:credit,width:contentWidth,fontFamily:getNewspaperFontStack("sans"),fontSize:creditSize,fontStyle:"600",lineHeight:1.15,script:"mixed"}).consumedHeight + 6 : 0;
+      if (!hasSubheadlineText) return metrics.consumedHeight + framePadding(metrics.fontSize) + reserve;
+      const deck = measureSandboxSubheadline(metrics.fontSize);
+      const gaps = createEditorialSpacing({ priority, headlineSize: metrics.fontSize, hasSubheadline: true,
+        hasImage, hasCaption: articleData.caption.enabled, productionView: settings.productionView });
+      return metrics.consumedHeight + framePadding(metrics.fontSize) +
+        Math.max(gaps.headlineToSubheadline, Math.round(metrics.fontSize * .08)) +
+        deck.metrics.consumedHeight + deck.top + deck.bottom + reserve;
+    };
+    if (headingHeight(headlineMetrics) > available) {
+      let low = Math.min(9, headlineMetrics.fontSize), high = headlineMetrics.fontSize;
+      let best: typeof headlineMetrics | undefined;
+      for (let attempt = 0; attempt < 9; attempt++) {
+        const size = attempt === 0 ? low : (low + high) / 2;
+        const fitted = fitHeadline({ text: headlineText, width: headlineMeasureWidth,
+          maxLines: headlineMaxLines, fontFamily: headlineStyle.fontFamily, fontStyle: headlineStyle.fontStyle,
+          minFontSize: Math.min(headlineMinFontSize, size), maxFontSize: size,
+          lineHeight: headlineStyle.lineHeight, script: "mixed", autoBalance: typographySettings.autoBalanceHeadline,
+          enableHyphenation: typographySettings.enableHyphenation, forceFullWidth: headlineForceFullWidth,
+          headlineLayoutMode: typographySettings.headlineLayoutMode });
+        if (!fitted.overflow && headingHeight(fitted) <= available) {
+          best = fitted; low = size;
+        } else high = size;
+        if (high - low < .25) break;
+      }
+      if (best) headlineMetrics = best;
     }
   }
 
@@ -4050,19 +5033,22 @@ function composeArticleBoxPass(
 
   // headlineText is already stripped; the fallbacks render articleData.headline
   // directly, so they need stripping too or the danda comes back on screen.
-  const finalHeadlineRichText = articleData.headlineColor
+  const finalHeadlineRichText = cliffDual
+    ? (articleData.headlineColor && !hasRichTextStyling(headlineRichSource)
+      ? { spans: [{ text: headlineText, color: articleData.headlineColor }] }
+      : stripHeadingTerminatorFromRichText(headlineRichSource))
+    : articleData.headlineColor
     ? createStyledHeadlineRichText(headlineText, articleData.headlineColor as EditorialHeadlineColor, headlineMetrics.wrappedLines)
       ?? stripHeadingTerminatorFromRichText(headlineRichSource)
     : stripHeadingTerminatorFromRichText(headlineRichSource);
 
   const baseHeadlinePaddingTop = containerStyles.headline.framePaddingTop ?? 0;
   const baseHeadlinePaddingBottom = containerStyles.headline.framePaddingBottom ?? 0;
-  const hasHeadlineBackground = containerStyles.headline.containerBackgroundColor && containerStyles.headline.containerBackgroundColor !== "transparent";
-  const dynamicHeadlinePaddingTop = hasHeadlineBackground
-    ? Math.max(baseHeadlinePaddingTop, Math.round(resolvedHeadlineStyle.fontSize * 0.18))
+  const dynamicHeadlinePaddingTop = headlineSitsInBox
+    ? (settings.sandbox ? 2 : Math.max(baseHeadlinePaddingTop, Math.round(resolvedHeadlineStyle.fontSize * 0.18)))
     : baseHeadlinePaddingTop;
-  const dynamicHeadlinePaddingBottom = hasHeadlineBackground
-    ? Math.max(baseHeadlinePaddingBottom, Math.round(resolvedHeadlineStyle.fontSize * 0.18))
+  const dynamicHeadlinePaddingBottom = headlineSitsInBox
+    ? (settings.sandbox ? 2 : Math.max(baseHeadlinePaddingBottom, Math.round(resolvedHeadlineStyle.fontSize * 0.18)))
     : baseHeadlinePaddingBottom;
 
   const headlineTextY = headlineY + dynamicHeadlinePaddingTop;
@@ -4091,11 +5077,33 @@ function composeArticleBoxPass(
       dynamicHeadlinePaddingTop +
       dynamicHeadlinePaddingBottom,
   });
-  headline = fillHeadlineLineEdges(headline, headlineMetrics.lines.map((line) => line.width));
+  if (!cliffDual) headline = fillHeadlineLineEdges(headline, headlineMetrics.lines.map((line) => line.width), Boolean(settings.sandbox));
+
+  // Canvas and PDF paint text from a top baseline. Protect every sandbox
+  // column against actual glyphs, including Devanagari matras and descenders.
+  const sandboxInkContext = settings.sandbox && typeof document !== "undefined"
+    ? document.createElement("canvas").getContext("2d") : null;
+  const sandboxInk = (text: string, style: ArticleTextStyle) => {
+    if (!sandboxInkContext || !text.trim()) return null;
+    sandboxInkContext.font = createCanvasFontString(style.fontFamily, style.fontSize, style.fontStyle);
+    sandboxInkContext.textBaseline = "top";
+    const ink = sandboxInkContext.measureText(text);
+    // Match the native preview's Indic display-ink correction at every size.
+    const shift = /[\u0900-\u097f]/u.test(text) && (style.fontSize >= 13 || /\b(600|700|800|900|bold)\b/i.test(style.fontStyle ?? "") || Boolean(style.backgroundColor && style.backgroundColor !== "transparent"))
+      ? Math.min(4, Math.max(2, style.fontSize * .1)) : 0;
+    return { actualBoundingBoxAscent: ink.actualBoundingBoxAscent - shift, actualBoundingBoxDescent: ink.actualBoundingBoxDescent + shift };
+  };
+  const sandboxPrintedBottom = (block: ArticleLayoutTextBlock) => Math.max(0,
+    ...block.lineBoxes.flatMap(line => (line.segments?.length ? line.segments : [line]).map(run => {
+      if ("role" in run && run.role === "byline-dot") return run.y + run.height * .56 + Math.max(1.8, run.style.fontSize * .22);
+      const ink = sandboxInk(run.text, run.style);
+      return run.y + (ink && Number.isFinite(ink.actualBoundingBoxDescent) ? ink.actualBoundingBoxDescent : run.height);
+    })));
+  const sandboxHeadlineBottom = settings.sandbox ? sandboxPrintedBottom(headline) : 0;
 
   // Subheadline font size MUST NEVER exceed main headline font size
   const maxSafeSubheadlineSize = Math.max(9, Math.floor(headlineMetrics.fontSize * 0.55));
-  const resolvedSubheadlineFontSize = Math.min(editorialStyles.subheadline.fontSize, maxSafeSubheadlineSize);
+  const resolvedSubheadlineFontSize = typographySettings.fontSizeOverrides?.subheadline ?? Math.min(editorialStyles.subheadline.fontSize, maxSafeSubheadlineSize);
 
   const subheadlineStyle = {
     ...editorialStyles.subheadline,
@@ -4137,9 +5145,11 @@ function composeArticleBoxPass(
       maxLines: hasSubheadlineText ? maxLines : 0,
     });
 
-  let fittedSubheadlineStyle = subheadlineStyle;
-  let subheadlineMetrics = measureSubheadline(subheadlineStyle, subheadlineSingleLine ? 1 : 2);
-  if (subheadlineSingleLine) {
+  const sandboxSubheadline = settings.sandbox && hasSubheadlineText ? measureSandboxSubheadline(headlineMetrics.fontSize) : undefined;
+  let fittedSubheadlineStyle = sandboxSubheadline ? { ...subheadlineStyle, ...sandboxSubheadline.style,
+    align: subheadlineStyle.align, fill: subheadlineStyle.fill } : subheadlineStyle;
+  let subheadlineMetrics = sandboxSubheadline?.metrics ?? measureSubheadline(subheadlineStyle, subheadlineSingleLine ? 1 : 2);
+  if (!settings.sandbox && subheadlineSingleLine && typographySettings.fontSizeOverrides?.subheadline === undefined) {
     // Measure unbounded so the natural line count is visible; capping first
     // would report one line whether or not the text actually fits.
     const minBannerFontSize = Math.max(
@@ -4188,8 +5198,8 @@ function composeArticleBoxPass(
         ? containerStyles.subheadline.containerOpacity
         : Math.max(0, Math.min(1, articleData.subheadlineBanner.backgroundOpacity ?? 1)),
     containerBorderRadius: articleData.subheadlineBanner.mode === "rounded" ? (articleData.subheadlineBanner.borderRadius ?? 3) : 0,
-    framePaddingTop: Math.max(subheadlinePadding, containerStyles.subheadline.framePaddingTop ?? 0) + (articleData.subheadlineBanner.mode !== "none" ? Math.max(4, Math.round(resolvedSubheadlineFontSize * 0.15)) : 0),
-    framePaddingBottom: Math.max(subheadlinePadding, containerStyles.subheadline.framePaddingBottom ?? 0),
+    framePaddingTop: sandboxSubheadline?.top ?? (Math.max(subheadlinePadding, containerStyles.subheadline.framePaddingTop ?? 0) + (articleData.subheadlineBanner.mode !== "none" ? Math.max(4, Math.round(resolvedSubheadlineFontSize * 0.15)) : 0)),
+    framePaddingBottom: sandboxSubheadline?.bottom ?? Math.max(subheadlinePadding, containerStyles.subheadline.framePaddingBottom ?? 0),
     framePaddingLeft: subheadlinePadding,
     framePaddingRight: subheadlinePadding,
   };
@@ -4274,12 +5284,26 @@ function composeArticleBoxPass(
   // the gap under a one-column title stayed visible — reclaim both.
   const headlineFramePaddingBottom =
     settings.frontPageStyle || settings.editorialPageStyle ? dynamicHeadlinePaddingBottom : 0;
-  const headlineFlowBottom =
-    headline.y +
-    headline.height -
-    headlineTrailingSlack * headlineTrimShare -
-    headlineFramePaddingBottom;
-  const subheadlineY = headlineFlowBottom + headlineToSubheadlineGap;
+  // A headline set inside a visible box reclaims nothing. Both figures taken
+  // back below -- the trailing leading and the frame's bottom padding -- are
+  // the box's own inside margin once a rule is drawn around the type, so
+  // reclaiming them would set the first line of copy on top of that rule.
+  // `headline.height` is the TEXT block's height (applyContainerStyleToTextBlock
+  // leaves it alone and reports the frame separately), so the padding is added
+  // back rather than merely left in place, putting the flow at the box's foot.
+  const headlineFlowBottom = headlineSitsInBox
+    ? headline.y + headline.height + dynamicHeadlinePaddingBottom
+    : isAbhivyaktiStory4
+      ? headline.y + headline.height
+    : headline.y +
+      headline.height -
+      headlineTrailingSlack * headlineTrimShare -
+      headlineFramePaddingBottom;
+  const sandboxSubheadlineInk = settings.sandbox ? sandboxInk(subheadlineText, fittedSubheadlineStyle) : null;
+  const subheadlineY = settings.sandbox
+    ? Math.max(sandboxHeadlineBottom, headlineSitsInBox ? headlineFlowBottom : 0) + 3 +
+      (sandboxSubheadlineInk?.actualBoundingBoxAscent ?? 0)
+    : headlineFlowBottom + headlineToSubheadlineGap;
   // The banner's own bottom padding already gives it breathing room before
   // the body starts, so this only needs to clear its border — not add
   // another full padding's worth of empty vertical space on top of that.
@@ -4294,7 +5318,7 @@ function composeArticleBoxPass(
   // the result equals exactly contentWidth (= subheadlineMeasureWidth + padding * 2),
   // and never bleeds beyond the article boundary into the gutter.
   const subheadlineInnerX = inset + subheadlinePadding;
-  const subheadline = applyContainerStyleToTextBlock(createRichTextBlock(
+  let subheadline = applyContainerStyleToTextBlock(createRichTextBlock(
     subheadlineInnerX,
     subheadlineY + subheadlineContainerStyle.framePaddingTop,
     subheadlineMeasureWidth,
@@ -4317,6 +5341,13 @@ function composeArticleBoxPass(
       : 0,
   });
 
+  if (settings.sandbox && hasSubheadlineText) {
+    const tops = subheadline.lineBoxes.flatMap(line => (line.segments?.length ? line.segments : [line])
+      .map(run => run.y - (sandboxInk(run.text, run.style)?.actualBoundingBoxAscent ?? 0)));
+    const target = Math.max(sandboxHeadlineBottom, headlineSitsInBox ? headlineFlowBottom : 0) + 3 +
+      (articleData.subheadlineBanner.mode === "none" ? 0 : subheadlineContainerStyle.framePaddingTop);
+    if (tops.length) subheadline = shiftTextBlockY(subheadline, target - Math.min(...tops));
+  }
   if (debugSubheadings && hasSubheadlineText) {
     console.log(`[SubheadingDiagnostic] Safe top/bottom insets: ${subheadlineContainerStyle.framePaddingTop}/${subheadlineContainerStyle.framePaddingBottom}`);
     console.log(`[SubheadingDiagnostic] Final line-box top/bottom: y=${subheadline.y}, height=${subheadline.height}`);
@@ -4324,25 +5355,21 @@ function composeArticleBoxPass(
   }
   const subheadlineBackground = null;
 
-  const standardBylineText = formatByline(articleData);
-  const nmsExportRecipe = getNmsExportRecipe();
-  const nmsReporterBylineLayoutEnabled = Boolean(nmsExportRecipe?.importOptions.reporterNameAboveByline);
-  const nmsReporterNameAboveByline = nmsReporterBylineLayoutEnabled
-    ? (articleData.nmsReporterNameAboveByline || "").replace(/\s+/gu, " ").trim()
-    : "";
-  const hasNmsReporterLine = Boolean(nmsReporterNameAboveByline);
-  const bylineLines = [nmsReporterNameAboveByline, standardBylineText].filter(Boolean);
+  const nmsReporter = getNmsExportRecipe()?.importOptions.reporterNameAboveByline
+    ? (articleData.nmsReporterNameAboveByline || "").replace(/\s+/gu, " ").trim() : "";
+  const bylineLines = [nmsReporter, formatByline(settings.sandbox?.bylineMetadata ?? articleData)].filter(Boolean);
   const bylineText = bylineLines.join("\n");
   const bylineStyle: ArticleTextStyle = {
     ...editorialStyles.dateline,
     align: "center",
-    fontSize: 8.2,
-    lineHeight: hasNmsReporterLine ? NMS_REPORTER_BYLINE_LINE_HEIGHT : 1,
+    fontSize: settings.sandbox?.bylineFontSize ?? (settings.sandbox ? 8.5 : 8.2),
+    ...(settings.sandbox?{fontStyle:"600"}:{}),
+    lineHeight: nmsReporter ? 1.25 : 1,
     fill: settings.tightBylineToBodyGap ? "#ffffff" : editorialStyles.dateline.fill,
   };
-  const measureBylineLine = (text: string, width: number) => measureParagraph({
-    text,
-    width,
+  const bylineMetrics = measureParagraph({
+    text: bylineText,
+    width: contentWidth,
     fontFamily: bylineStyle.fontFamily,
     fontSize: bylineStyle.fontSize,
     fontStyle: bylineStyle.fontStyle,
@@ -4350,28 +5377,21 @@ function composeArticleBoxPass(
     maxLines: 1,
     script: "mixed",
   });
-  const bylineMetrics = bylineLines.length <= 1
-    ? measureBylineLine(bylineText, contentWidth)
-    : (() => {
-        const lineMetrics = bylineLines.map((line) => measureBylineLine(
-          line,
-          Math.max(contentWidth, measureRenderedTextWidth(line, bylineStyle) + 1),
-        ));
-        const consumedWidth = Math.max(...lineMetrics.map((metrics) => metrics.consumedWidth));
-        const consumedHeight = lineMetrics.reduce((height, metrics) => height + metrics.consumedHeight, 0);
-        return {
-          ...lineMetrics[lineMetrics.length - 1],
-          lines: lineMetrics.flatMap((metrics) => metrics.lines),
-          wrappedLines: [...bylineLines],
-          lineCount: bylineLines.length,
-          consumedHeight,
-          consumedWidth,
-          paragraphWidth: consumedWidth,
-          paragraphHeight: consumedHeight,
-          overflow: lineMetrics.some((metrics) => metrics.overflow),
-          fullLineCount: bylineLines.length,
-        };
-      })();
+  if (nmsReporter && bylineLines.length > 1) {
+    const metrics = bylineLines.map((text) => measureParagraph({
+      text, width: Math.max(contentWidth, measureRenderedTextWidth(text, bylineStyle) + 1),
+      fontFamily: bylineStyle.fontFamily, fontSize: bylineStyle.fontSize,
+      fontStyle: bylineStyle.fontStyle, lineHeight: bylineStyle.lineHeight, maxLines: 1, script: "mixed",
+    }));
+    Object.assign(bylineMetrics, {
+      lines: metrics.flatMap((item) => item.lines), wrappedLines: bylineLines,
+      lineCount: bylineLines.length, fullLineCount: bylineLines.length,
+      consumedHeight: metrics.reduce((sum, item) => sum + item.consumedHeight, 0),
+      paragraphHeight: metrics.reduce((sum, item) => sum + item.consumedHeight, 0),
+      consumedWidth: Math.max(...metrics.map((item) => item.consumedWidth)),
+      overflow: false,
+    });
+  }
   let byline = createTextBlock(0, 0, 1, "", bylineStyle, { ...bylineMetrics, wrappedLines: [], lineCount: 0, consumedHeight: 0 }, baselineGrid);
   let bylineDivider: ArticleDecorativeDivider | null = null;
   // Same fix as headlineToSubheadlineGap above: spacing.datelineToContent is a
@@ -4385,7 +5405,9 @@ function composeArticleBoxPass(
   // but a one-column title is exactly where that reads as a hole. Those boxes
   // take the flat minimum instead.
   const editorialHeadlineBottomGap =
-    settings.editorialPageStyle && editorialStoryNumber === 1
+    isAbhivyaktiStory4
+      ? 5
+      : settings.editorialPageStyle && editorialStoryNumber === 1
       ? 6
       : settings.editorialPageStyle && [2, 5, 6].includes(editorialStoryNumber)
       ? 5
@@ -4429,63 +5451,33 @@ function composeArticleBoxPass(
   const subheadlineToContentGap = settings.tightBylineToBodyGap
     ? subheadlineExtraClearance
     : spacing.datelineToContent + subheadlineExtraClearance;
-  const contentStartY =
+  const requestedContentStartY =
     (hasSubheadlineText
       ? subheadline.y + subheadline.height + subheadlineToContentGap
       : headlineFlowBottom + headlineToDatelineGap) + headlineToBylineExtraGap + frontPageHeadlineBylineClearance;
+  const sandboxHeaderBottom = Math.max(sandboxHeadlineBottom,
+    headlineSitsInBox ? headlineFlowBottom : 0,
+    hasSubheadlineText ? sandboxPrintedBottom(subheadline) +
+      (articleData.subheadlineBanner.mode === "none" ? 0 : subheadlineContainerStyle.framePaddingBottom) : 0);
+  const sandboxBodyInk = settings.sandbox ? sandboxInk(bodyText, resolvedBodyStyle) : null;
+  const sandboxBylineInk = settings.sandbox && bylineText ? sandboxInk(bylineText, bylineStyle) : null;
+  const sandboxInkTopOffset = Math.min(
+    sandboxBodyInk && Number.isFinite(sandboxBodyInk.actualBoundingBoxAscent) ? -sandboxBodyInk.actualBoundingBoxAscent : 0,
+    sandboxBylineInk && Number.isFinite(sandboxBylineInk.actualBoundingBoxAscent) ? -sandboxBylineInk.actualBoundingBoxAscent : Infinity);
+  const contentStartY = settings.sandbox
+    ? sandboxHeaderBottom + 3 - sandboxInkTopOffset
+    : requestedContentStartY;
 
-  const captionStyle = editorialStyles.caption;
+  const captionStyle = settings.sandbox?.captionFontSize ? {...editorialStyles.caption,fontSize:settings.sandbox.captionFontSize} : editorialStyles.caption;
   const bodyLineHeight = getBaselineLineAdvance(getLineHeightPx(resolvedBodyStyle), baselineGrid);
   const lineAdvanceGrid = createBaselineGrid(bodyLineHeight);
-  const mediaY = snapToBaseline(contentStartY, baselineGrid);
+  const mediaY = settings.sandbox ? contentStartY : snapToBaseline(contentStartY, baselineGrid);
   const availableStackHeight = snapMinMeasurementToBaseline(
     articleBox.height - mediaY - bottomInset,
     getBaselineLineAdvance(MIN_BODY_HEIGHT, baselineGrid),
     baselineGrid,
     "floor",
   );
-  // A wider gutter on the editorial and inside pages.
-  //
-  // The editorial page needed it because its columns are narrower and at 6.05pt
-  // the copy ran together. The inside page needs it for a different reason: it
-  // draws a hairline rule down each gutter, and a rule centred in 6.05pt leaves
-  // barely 2.5pt of air either side, which reads worse than no rule at all.
-  //
-  // The front page keeps COLUMN_GAP exactly — it carries no rules and is signed
-  // off, and widening its gutter would re-break every line on the page.
-  const baseColumnGap =
-    settings.editorialPageStyle || settings.insidePageStyle ? EDITORIAL_COLUMN_GAP : COLUMN_GAP;
-  const columnGap = isEightColumnTemplate
-    ? Math.max(baseColumnGap, EIGHT_COLUMN_BODY_COLUMN_GAP)
-    : baseColumnGap;
-  const requestedColumnSource =
-    isEightColumnTemplate && roundedFrameColumnSpan <= 2
-      ? 1
-      : isEightColumnTemplate && Number.isFinite(frameColumnSpan) && roundedFrameColumnSpan > 2
-      ? Math.max(articleData.columnCount, frameColumnSpan)
-      : articleData.columnCount;
-  const requestedColumnCount = clamp(Math.round(requestedColumnSource), 1, 8);
-  const minReadableColumnWidth = isEightColumnTemplate
-    ? EIGHT_COLUMN_MIN_BODY_COLUMN_WIDTH
-    : MIN_BODY_COLUMN_WIDTH;
-  const safeColumnCount = getReadableColumnCount(requestedColumnCount, contentWidth, columnGap, minReadableColumnWidth);
-  // On a front page a photo never spans every column of a multi-column box —
-  // there is always a column of text running beside it, so a 2-column box gets a
-  // 1-column photo rather than a full-width band across the top.
-  const imageColumnCeiling =
-    houseStyle?.alwaysLeaveTextColumnBesideImage && safeColumnCount >= 2
-      ? safeColumnCount - 1
-      : Math.max(1, safeColumnCount);
-  const requestedImageColumnSpan = clamp(
-    Math.round(imageSettings.imageColumnSpan),
-    1,
-    Math.max(1, Math.min(imageColumnCeiling, safeColumnCount)),
-  );
-  const columnWidth =
-    (contentWidth - columnGap * Math.max(0, safeColumnCount - 1)) / safeColumnCount;
-  const safeImageColumnSpan = imageSettings.autoSizeImage
-    ? getReadableImageColumnSpan(requestedImageColumnSpan, safeColumnCount, columnWidth)
-    : requestedImageColumnSpan;
   // Reserve room for at least one readable caption line so a tall image can't
   // consume the whole stack height and squeeze the caption into nothing.
   // Overlay captions sit on top of the image itself, so they don't need
@@ -4528,9 +5520,79 @@ function composeArticleBoxPass(
     headlineFlowBottom,
     ...headline.lineBoxes.map((line) => line.y + line.height),
   );
-  const imagePlacementTopY = insideMultiColumnTopImage ? headlineLineBottom + insidePageImageHeadlineGap - 1 : mediaY;
+  const compactEnglishPhoto = !cliffDual && Boolean(
+    settings.insidePageStyle && !settings.frontPageStyle && !settings.editorialPageStyle &&
+    articleBox.contentLanguage === "english" && hasImage && !headlineSitsInBox &&
+    !hasSubheadlineText && !settings.tightBylineToBodyGap &&
+    !settings.enableFactBox && !settings.enablePullQuote && !settings.reservedRegions?.length &&
+    !(articleData.editorPortraitUrl ?? "").trim() &&
+    ["rectangular", "newspaper"].includes(resolvedImageSettings.imageWrapMode),
+  );
+  // Front-page photos have no caption panel. Do not reserve caption spacing
+  // or a rounded body row before measuring their adjacent/below-photo copy.
+  // Keep this independent of every accepted inside-page spacing treatment.
+  const compactFrontPhoto = Boolean(
+    settings.frontPageStyle && !settings.insidePageStyle && !settings.editorialPageStyle &&
+    (articleBox.contentLanguage === "english" || articleBox.contentLanguage === "hindi") && hasImage && !hasCaptionText &&
+    !headlineSitsInBox && !settings.tightBylineToBodyGap &&
+    !settings.enableFactBox && !settings.enablePullQuote && !settings.reservedRegions?.length &&
+    !(articleData.editorPortraitUrl ?? "").trim() &&
+    ["none", "rectangular", "newspaper"].includes(resolvedImageSettings.imageWrapMode) &&
+    (!resolvedImageSettings.imageShapeType || resolvedImageSettings.imageShapeType === "rectangle"),
+  );
+  // These English news boxes have a two-column left photo and one text
+  // column alongside it. Their spacing is independent of Hindi fitting.
+  const compactEnglishThreeColumnPhoto = Boolean(
+    settings.insidePageStyle && !settings.frontPageStyle && !settings.editorialPageStyle &&
+    articleBox.contentLanguage === "english" && storyColumnSpan === 3 && safeColumnCount === 3 &&
+    hasImage && safeImageColumnSpan === 2 && !headlineSitsInBox &&
+    !hasSubheadlineText && !settings.tightBylineToBodyGap &&
+    !settings.enableFactBox && !settings.enablePullQuote && !settings.reservedRegions?.length &&
+    ["top-left", "left"].includes(resolvedImageSettings.imageAlignment) &&
+    ["rectangular", "newspaper"].includes(resolvedImageSettings.imageWrapMode) &&
+    ["overlay-bottom", "overlay-bottom-gradient", "below-image"].includes(articleData.caption.position),
+  );
+  const compactCliffHeading = cliffDual && articleBox.contentLanguage === "english" &&
+    !headlineSitsInBox && !hasSubheadlineText && !shouldShowInlineSubheadline &&
+    !settings.tightBylineToBodyGap && !settings.enableFactBox && !settings.enablePullQuote &&
+    !settings.reservedRegions?.length && !(articleData.editorPortraitUrl ?? "").trim();
+  const cliffUnshiftedHeadlineInkBottom = (() => {
+    if (!compactCliffHeading) return null;
+    const last = headline.lineBoxes.at(-1);
+    const runs = last?.segments?.length ? last.segments : last ? [last] : [];
+    const bottoms = runs.map(run => {
+      const ink = measureTextInkMetrics({ text: run.text, ...run.style }, false);
+      return ink ? run.y + getLineHeightPx(run.style) / 2 +
+        (ink.fontAscent - ink.fontDescent) / 2 + ink.actualDescent : null;
+    });
+    return bottoms.length && bottoms.every(bottom => bottom !== null)
+      ? Math.max(...bottoms as number[]) : null;
+  })();
+  const cliffHeadlineClearance = headline.lineCount === 1 ? 5 : 4;
+  const originalImagePlacementTopY = insideMultiColumnTopImage ? headlineLineBottom + insidePageImageHeadlineGap - 1 : mediaY;
+  // Use the title's spare top leading to open a small gap below a single
+  // row, without moving or recropping the already positioned photograph.
+  const cliffHeadlineLift = cliffUnshiftedHeadlineInkBottom !== null && headline.lineCount === 1
+    ? Math.min(Math.max(0, headline.y), Math.max(0,
+        cliffUnshiftedHeadlineInkBottom + cliffHeadlineClearance - originalImagePlacementTopY)) : 0;
+  if (cliffHeadlineLift > 0) headline = shiftTextBlockY(headline, -cliffHeadlineLift);
+  const cliffHeadlineInkBottom = cliffUnshiftedHeadlineInkBottom === null
+    ? null : cliffUnshiftedHeadlineInkBottom - cliffHeadlineLift;
+  const englishHeadlineInkBottom = (() => {
+    if (!compactEnglishThreeColumnPhoto && !compactEnglishWideHeadline) return null;
+    const last = headline.lineBoxes[headline.lineBoxes.length - 1];
+    if (!last) return null;
+    const runs = last.segments?.length ? last.segments : [last];
+    const bottoms = runs.map((run) => {
+      const ink = measureTextInkMetrics({ text: run.text, ...run.style });
+      return ink ? run.y + getLineHeightPx(run.style) / 2 +
+        (ink.fontAscent - ink.fontDescent) / 2 + ink.actualDescent : null;
+    });
+    return bottoms.every((bottom) => bottom !== null) ? Math.max(...bottoms as number[]) : null;
+  })();
+  const imagePlacementTopY = englishHeadlineInkBottom !== null ? englishHeadlineInkBottom + 4 : originalImagePlacementTopY;
   const imagePlacementStackHeight = insideMultiColumnTopImage
-    ? Math.max(1, articleBox.height - imagePlacementTopY - bottomInset)
+    ? Math.max(1, articleBox.height - ((compactEnglishThreeColumnPhoto || compactEnglishWideHeadline) ? originalImagePlacementTopY : imagePlacementTopY) - bottomInset)
     : availableStackHeight;
   const imagePlacement = placeImage({
     storyBounds: {
@@ -4548,7 +5610,13 @@ function composeArticleBoxPass(
   const imageHeightBudget = isWideBottomFrontPackage
     ? Math.max(houseStyle?.imageHeightBudget ?? 0, 0.48)
     : houseStyle?.imageHeightBudget;
-  const placedImageRect = hasImage ? imagePlacement.imageRect : null;
+  let placedImageRect = hasImage ? settings.sandbox?.imageBounds ?? imagePlacement.imageRect : null;
+  if(settings.sandbox && placedImageRect) {
+    // The byline belongs to the first body column, never the heading stack.
+    // A top photo therefore clears only the headline/deck and can precede it.
+    const safeTop=sandboxHeaderBottom+3+(settings.sandbox.imageClearance?.top??0);
+    placedImageRect={...placedImageRect,y:Math.max(placedImageRect.y,safeTop)};
+  }
   const imageRect =
     placedImageRect && imageHeightBudget && imageHeightBudget > 0
       ? {
@@ -4678,26 +5746,42 @@ function composeArticleBoxPass(
   // stories, holds the body copy's internal text-column count instead, an
   // unrelated number that happened to almost always be >1 regardless of how
   // narrow the photo itself actually was).
-  const imageWideEnoughForCaption = image ? image.width >= PAGE_COLUMN_WIDTH_PT : false;
+  const imageWideEnoughForCaption = image ? Boolean(settings.sandbox) || image.width >= PAGE_COLUMN_WIDTH_PT : false;
   const caption =
     image && hasCaptionText && imageWideEnoughForCaption
       ? createCaptionLayout({
           caption: articleData.caption,
           image,
-          fallbackY: image.y + image.height + spacing.imageToCaption,
+          fallbackY: image.y + image.height + (settings.sandbox?.captionGap ?? (compactEnglishThreeColumnPhoto ? 2 : spacing.imageToCaption)),
           width: image.width,
           style: captionStyle,
           baselineGrid,
           typographyControls,
           containerStyles,
           boxOverride: insideImageCaptionBox,
+          belowImageGap: settings.sandbox?.captionGap ?? (compactEnglishThreeColumnPhoto ? 2 : undefined),
         })
       : null;
+  // Keep the native caption and its clipping frame, but reserve its measured
+  // ink plus one point instead of the inherited leading/descender allowance.
+  if (settings.sandbox && caption && articleData.caption.position === "below-image") {
+    const tops = caption.textBlock.lineBoxes.flatMap(line => (line.segments?.length ? line.segments : [line])
+      .map(run => run.y - (sandboxInk(run.text, run.style)?.actualBoundingBoxAscent ?? 0)));
+    if (image && tops.length) {
+      const top = image.y + image.height + (settings.sandbox.captionGap ?? 1.5);
+      caption.textBlock = shiftTextBlockY(caption.textBlock, top - Math.min(...tops));
+      caption.y = top;
+    }
+    const bottom = sandboxPrintedBottom(caption.textBlock);
+    caption.height = Math.max(1, bottom + 1 - caption.y);
+    caption.textBlock.height = Math.max(1, bottom + 1 - caption.textBlock.y);
+    caption.textBlock.layoutBounds = { ...caption.textBlock.layoutBounds!, height: caption.textBlock.height };
+  }
   const captionConsumesVerticalSpace =
     Boolean(caption) &&
     (articleData.caption.position === "below-image" || articleData.caption.position === "above-image");
   const bodyStartY = mediaY;
-  const bodyY = snapToBaseline(bodyStartY, baselineGrid);
+  const bodyY = settings.sandbox ? bodyStartY : snapToBaseline(bodyStartY, baselineGrid);
   const naturalBodyHeight = articleBox.height - bodyY - bottomInset;
   const endBreathingSpace = allowEndBreathingSpace && naturalBodyHeight >= MIN_BODY_HEIGHT + requestedEndBreathingSpace
     ? Math.min(requestedEndBreathingSpace, Math.max(0, naturalBodyHeight - MIN_BODY_HEIGHT))
@@ -4772,7 +5856,10 @@ function composeArticleBoxPass(
   );
   const pullQuoteX = inset + getColumnStartX(pullQuoteStartColumn, columnWidth, columnGap);
   const imageObstacleBottom =
-    image
+    image && settings.sandbox
+      ? Math.max(image.y + image.height, caption && captionConsumesVerticalSpace &&
+          articleData.caption.position === "below-image" ? caption.y + caption.height : 0)
+      : image
       ? snapToBaseline(
           caption && captionConsumesVerticalSpace && articleData.caption.position === "below-image"
             ? caption.y + caption.height + spacing.captionToBody
@@ -5063,16 +6150,32 @@ function composeArticleBoxPass(
     });
   }
 
+  // Authoring supplies obstacle geometry; the existing RegionEngine and body
+  // fitter still generate and compose every text fragment. Native inputs never
+  // enter this branch.
+  if (settings.sandbox && image) {
+    const clear = settings.sandbox.imageClearance ?? { top: 0, right: 0, bottom: 0, left: 0 };
+    // Native justified Hindi can hang its closing punctuation beyond the
+    // line measure. Protect the authored side gutter against that overhang.
+    const opticalReserve = resolvedBodyStyle.fontSize * .5;
+    if (settings.sandbox.wrap === "none") imageObstacleRects.splice(0);
+    else for (const obstacle of imageObstacleRects) {
+      obstacle.x -= clear.left + opticalReserve; obstacle.y -= clear.top;
+      obstacle.width += clear.left + clear.right + opticalReserve * 2; obstacle.height += clear.top + clear.bottom;
+      if (settings.sandbox.wrap === "above-below") { obstacle.x = 0; obstacle.width = contentWidth; }
+    }
+  }
+
   const regionResult = generateTextRegions({
     articleWidth: contentWidth,
     articleHeight: articleBox.height,
     columnCount: safeColumnCount,
     columnGap,
-    imageRect: {
+    imageRect: settings.sandbox && imageObstacleRects.length ? imageObstacleRects[0] : {
       x: image ? image.x - inset : 0,
       y: image ? image.y : bodyY,
-      width: image ? image.width : 0,
-      height: imageObstacle.height,
+      width: image && settings.sandbox?.wrap !== "none" ? image.width : 0,
+      height: settings.sandbox?.wrap === "none" ? 0 : imageObstacle.height,
     },
     imageObstacleRects,
     obstacleRects,
@@ -5121,6 +6224,32 @@ function composeArticleBoxPass(
       Math.min(halfLeading + ink.fontAscent - ink.actualAscent, resolvedBodyStyle.fontSize * 0.5),
     );
   })();
+  // The affected shape has at least two complete text columns before its
+  // top photo. A four-column lead with a three-column photo has only one and
+  // keeps its already compact lead treatment unchanged.
+  const compactEnglishTextLeftOfPhoto = Boolean(
+    compactEnglishPhoto && image &&
+    image.x >= inset + 2 * (columnWidth + columnGap) - 0.5 &&
+    image.y <= headlineLineBottom + bodyLineHeight &&
+    (!image.shapeType || image.shapeType === "rectangle"),
+  );
+  const compactEnglishWideRightCaption = Boolean(
+    compactEnglishPhoto && image && caption && safeImageColumnSpan >= 3 &&
+    image.x > inset + 0.5 && image.y <= headlineLineBottom + bodyLineHeight &&
+    (!image.shapeType || image.shapeType === "rectangle") &&
+    ["overlay-bottom", "overlay-bottom-gradient", "below-image"].includes(articleData.caption.position),
+  );
+  const compactEnglishTwoColumnRightPhoto = Boolean(
+    compactEnglishPhoto && image && safeColumnCount === 2 && safeImageColumnSpan === 1 &&
+    image.x > inset + 0.5 && ["top-right", "right"].includes(resolvedImageSettings.imageAlignment) &&
+    (!image.shapeType || image.shapeType === "rectangle"),
+  );
+  const isTopTextLeftOfPhoto = (region: { x: number; y: number; width: number }) => Boolean(
+    compactEnglishTextLeftOfPhoto && image &&
+    region.x + region.width <= image.x + 0.5 &&
+    Math.abs(region.width - columnWidth) <= 0.5 &&
+    region.y <= image.y + bodyLineHeight * 1.5,
+  );
   const initialBodyRegions = regionResult.regions.flatMap((region) => {
     const articleRegion = shiftRegionX(region, inset);
     const clipped = intersectRegion(articleRegion, {
@@ -5129,6 +6258,36 @@ function composeArticleBoxPass(
       width: contentWidth,
       height: bodyHeight,
     });
+    if (clipped && compactFrontPhoto && image) {
+      const besidePhoto = (clipped.x + clipped.width <= image.x + 0.5 ||
+        clipped.x >= image.x + image.width - 0.5) &&
+        clipped.y <= image.y + bodyLineHeight;
+      const belowPhoto = clipped.y >= image.y + image.height - 0.5 &&
+        rangesOverlap(clipped.x, clipped.x + clipped.width, image.x, image.x + image.width);
+      if (besidePhoto || belowPhoto) {
+        const y = besidePhoto ? image.y : image.y + image.height + 2;
+        return [{ ...clipped, y, height: Math.max(0, clipped.y + clipped.height - y) }];
+      }
+    }
+    if (clipped && isTopTextLeftOfPhoto(clipped) && image) {
+      const y = Math.min(clipped.y, image.y);
+      return [{ ...clipped, y, height: Math.max(0, clipped.y + clipped.height - y) }];
+    }
+    if (clipped && compactEnglishPhoto && safeColumnCount === 1 && image &&
+        clipped.y >= image.y + image.height - 0.5) {
+      const photoBottom = Math.max(image.y + image.height, caption ? caption.y + caption.height : 0);
+      const y = photoBottom + 2;
+      return [{ ...clipped, y, height: Math.max(0, clipped.y + clipped.height - y) }];
+    }
+    if (clipped && compactEnglishThreeColumnPhoto && image) {
+      const belowPhoto = clipped.columnIndex < 2 && clipped.y >= image.y + image.height - 0.5;
+      const besidePhoto = clipped.columnIndex === 2 && clipped.y <= bodyY + bodyLineHeight;
+      if (belowPhoto || besidePhoto) {
+        const photoBottom = Math.max(image.y + image.height, caption ? caption.y + caption.height : 0);
+        const y = belowPhoto ? photoBottom + 2 : image.y;
+        return [{ ...clipped, y, height: Math.max(0, clipped.y + clipped.height - y) }];
+      }
+    }
     if (clipped && twoColumnLeftPhoto && image) {
       const isBelowPhoto = Math.abs(clipped.x - inset) <= 0.5 &&
         clipped.y >= image.y + image.height - 0.5 && clipped.y <= imageObstacleBottom + 0.5;
@@ -5139,7 +6298,7 @@ function composeArticleBoxPass(
         return [{ ...clipped, y, height: Math.max(0, clipped.y + clipped.height - y) }];
       }
     }
-    const baselineRegion = clipped ? snapRegionToBaseline(clipped, lineAdvanceGrid) : null;
+    const baselineRegion = settings.sandbox ? clipped : clipped ? snapRegionToBaseline(clipped, lineAdvanceGrid) : null;
 
     return baselineRegion ? [baselineRegion] : [];
   })
@@ -5164,8 +6323,29 @@ function composeArticleBoxPass(
         height: region.height + bodyFirstLineCapGap,
       };
     });
+  // Plain English one-column inside stories place the byline from the
+  // headline, independently of the body's grid. Keep other page treatments
+  // and image/subheadline layouts on their existing placement path.
+  const compactInsideSingleColumnByline = Boolean(
+    settings.insidePageStyle && !settings.frontPageStyle && !settings.editorialPageStyle &&
+    isSingleColumnBox && articleBox.contentLanguage === "english" &&
+    !hasImage && !headlineSitsInBox && !hasSubheadlineText && !shouldShowInlineSubheadline &&
+    !settings.tightBylineToBodyGap,
+  );
   const compactHeadlineByline =
-    Boolean(settings.frontPageStyle) && !hasSubheadlineText && !shouldShowInlineSubheadline;
+    (Boolean(settings.frontPageStyle) || compactInsideSingleColumnByline) &&
+    !hasSubheadlineText && !shouldShowInlineSubheadline;
+  const lastHeadlineLine = headline.lineBoxes[headline.lineBoxes.length - 1];
+  // Reclaim only the last line's bottom half-leading. Keeping its full em
+  // protects descenders, including single-line titles with the existing trim.
+  const compactBylineY = compactInsideSingleColumnByline && lastHeadlineLine
+    ? Math.max(
+        contentStartY,
+        lastHeadlineLine.y + getLineHeightPx(lastHeadlineLine.style) -
+          Math.max(0, (getLineHeightPx(lastHeadlineLine.style) - lastHeadlineLine.style.fontSize) / 2) +
+          2 + headlineToBylineExtraGap,
+      )
+    : contentStartY;
   const frontPageImageLeadRegions =
     settings.frontPageStyle && image
       ? initialBodyRegions
@@ -5220,12 +6400,17 @@ function composeArticleBoxPass(
   // `imageOccupiesFirstColumn` test below still catches a photo that reaches
   // into column 1 by width. Only stories setting imageColumnStart > 1 change,
   // which today is CliffFrontSep15's middle package and nothing else.
+  // Sandbox photos use authored rectangles; inherited alignment names can
+  // still say "top-left" after a photo is moved to the right.
   const imageStartsFirstColumn =
+    !settings.sandbox &&
     (resolvedImageSettings.imageAlignment === "top-left" ||
       resolvedImageSettings.imageAlignment === "left") &&
     (resolvedImageSettings.imageColumnStart ?? 1) <= 1;
+  // Authored floats already produce exclusion-free lead regions. Forcing a
+  // byline below a partial-column photo can paint it across the side copy.
   const forceBylineBelowFirstColumnImage = Boolean(
-    image && (imageStartsFirstColumn || imageOccupiesFirstColumn),
+    !settings.sandbox && image && (imageStartsFirstColumn || imageOccupiesFirstColumn),
   );
   const leadRegionCandidates = forceBylineBelowFirstColumnImage && realFirstColumnBelowImageRegions.length > 0
     ? realFirstColumnBelowImageRegions
@@ -5367,12 +6552,9 @@ function composeArticleBoxPass(
   const bylineDividerGap = settings.frontPageStyle
     ? isBottomFrontThreeColumnPackage ? 5 : 2.5
     : BYLINE_DIVIDER_GAP;
-  const baseBylineDividerToBody = settings.frontPageStyle
+  const bylineDividerToBody = nmsReporter ? 5 : settings.frontPageStyle
     ? isBottomFrontThreeColumnPackage ? 5 : 2.5
     : BYLINE_DIVIDER_TO_BODY;
-  const bylineDividerToBody = nmsReporterBylineLayoutEnabled
-    ? Math.max(baseBylineDividerToBody, NMS_BYLINE_DIVIDER_TO_BODY)
-    : baseBylineDividerToBody;
   // The inline-bullet block above already reserves its own small gap after
   // its last line (inlineSubheadlineToBodyGap), which is right for the space
   // between bullets but reads as flush between the last bullet and the
@@ -5381,16 +6563,72 @@ function composeArticleBoxPass(
   // moves the boxes that ask for it.
   const forcedBylineY =
     rawLeadRegion && image && forceBylineBelowFirstColumnImage
-      ? Math.max(currentLeadY, image.y + image.height + (twoColumnLeftPhoto ? 2 : Math.max(2, bylineDividerToBody)))
+      ? Math.max(currentLeadY, image.y + image.height + (twoColumnLeftPhoto || compactEnglishThreeColumnPhoto ? 2 : Math.max(2, bylineDividerToBody)))
       : currentLeadY + (shouldShowInlineSubheadline ? headlineToBylineExtraGap : 0);
   const shouldUseCompactBylineY = (compactHeadlineByline || (settings.tightBylineToBodyGap && !shouldShowInlineSubheadline)) && !forceBylineBelowFirstColumnImage;
+  // A right-hand photo does not set the left column's dateline. Place that
+  // dateline from the actual final headline glyph, independent of font size
+  // and the body's page-grid rounding. The body still snaps to its shared grid.
+  const englishRightPhotoBylineY = (() => {
+    if (!compactEnglishPhoto || forceBylineBelowFirstColumnImage || shouldShowInlineSubheadline ||
+        !image || !rawLeadRegion || rawLeadRegion.x + rawLeadRegion.width > image.x + 0.5) return null;
+    const last = headline.lineBoxes.at(-1);
+    const runs = last?.segments?.length ? last.segments : last ? [last] : [];
+    const bottoms = runs.map(run => {
+      const ink = measureTextInkMetrics({ text: run.text, ...run.style });
+      return ink ? run.y + getLineHeightPx(run.style) / 2 +
+        (ink.fontAscent - ink.fontDescent) / 2 + ink.actualDescent : null;
+    });
+    const ink = measureTextInkMetrics({ text: bylineText, ...bylineStyle });
+    if (!ink || !bottoms.length || bottoms.some(bottom => bottom === null)) return null;
+    const bylineInkTop = getLineHeightPx(bylineStyle) / 2 +
+      (ink.fontAscent - ink.fontDescent) / 2 - ink.actualAscent;
+    return Math.max(...bottoms as number[]) + 4 + headlineToBylineExtraGap - bylineInkTop;
+  })();
+  const cliffBylineY = (() => {
+    if (cliffHeadlineInkBottom === null || !bylineText || nmsReporter || forceBylineBelowFirstColumnImage ||
+        !rawLeadRegion || (image && rangesOverlap(rawLeadRegion.x, rawLeadRegion.x + rawLeadRegion.width,
+          image.x, image.x + image.width))) return null;
+    // Both the editor and PDF paint these lines from a top baseline. The
+    // centred line-box estimate below overstates Anton's printed foot and
+    // left a 13-17pt band in the exported page. Measure the loaded faces as
+    // they are painted, including the fitted publication/location segments.
+    // Keep photo placement and the single-line title lift independent.
+    const context = typeof document !== "undefined" ? document.createElement("canvas").getContext("2d") : null;
+    if (context) {
+      const printedEdge = (run: ArticleLayoutTextLine, bottom: boolean) => {
+        context.font = createCanvasFontString(run.style.fontFamily, run.style.fontSize, run.style.fontStyle);
+        context.textBaseline = "top";
+        const ink = context.measureText(run.text);
+        return run.y + (bottom ? ink.actualBoundingBoxDescent : -ink.actualBoundingBoxAscent);
+      };
+      const last = headline.lineBoxes.at(-1);
+      const titleRuns = last?.segments?.length ? last.segments : last ? [last] : [];
+      const preview = applyNewspaperBylineSegments(createTextBlock(
+        rawLeadRegion.x, 0, rawLeadRegion.width, bylineText, bylineStyle,
+        { ...bylineMetrics, overflow: false }, { gridSize: 1 },
+      ), bylineStyle);
+      const first = preview.lineBoxes[0];
+      const labelRuns = (first?.segments?.length ? first.segments : first ? [first] : [])
+        .filter(run => !("role" in run && run.role === "byline-dot"));
+      const bottoms = titleRuns.map(run => printedEdge(run, true));
+      const tops = labelRuns.map(run => printedEdge(run, false));
+      if (bottoms.length && tops.length && [...bottoms, ...tops].every(Number.isFinite)) {
+        return Math.max(...bottoms) + 6 + headlineToBylineExtraGap - Math.min(...tops);
+      }
+    }
+    const ink = measureTextInkMetrics({ text: bylineText, ...bylineStyle }, false);
+    if (!ink) return null;
+    const inkTopOffset = getLineHeightPx(bylineStyle) / 2 +
+      (ink.fontAscent - ink.fontDescent) / 2 - ink.actualAscent;
+    return cliffHeadlineInkBottom + cliffHeadlineClearance + headlineToBylineExtraGap - inkTopOffset;
+  })();
+  const resolvedBylineY = cliffBylineY ?? englishRightPhotoBylineY ?? (shouldUseCompactBylineY ? compactBylineY : forcedBylineY);
   const bylineRegion = leadRegionIndex >= 0 && rawLeadRegion
     ? {
         ...rawLeadRegion,
-        y: shouldUseCompactBylineY ? contentStartY : forcedBylineY,
-        height: shouldUseCompactBylineY
-          ? Math.max(0, rawLeadRegion.y + rawLeadRegion.height - contentStartY)
-          : Math.max(0, rawLeadRegion.y + rawLeadRegion.height - forcedBylineY),
+        y: resolvedBylineY,
+        height: Math.max(0, rawLeadRegion.y + rawLeadRegion.height - resolvedBylineY),
       }
     : undefined;
   const bylineReserveRawHeight = bylineMetrics.consumedHeight + bylineDividerGap + bylineDividerToBody;
@@ -5413,7 +6651,7 @@ function composeArticleBoxPass(
           ...bylineMetrics,
           overflow: false,
         },
-        hasNmsReporterLine || compactHeadlineByline || twoColumnLeftPhoto ? { gridSize: 1 } : baselineGrid,
+        settings.sandbox || cliffBylineY !== null || compactHeadlineByline || twoColumnLeftPhoto || compactEnglishThreeColumnPhoto || compactEnglishPhoto ? { gridSize: 1 } : baselineGrid,
       ), bylineStyle)
     : byline;
 
@@ -5487,8 +6725,80 @@ function composeArticleBoxPass(
         }
       : null;
   }
+  const sandboxFirstColumnTopPhoto = Boolean(settings.sandbox && image &&
+    rangesOverlap(inset, inset + columnWidth, image.x, image.x + image.width) &&
+    image.y <= sandboxHeaderBottom + 3 + (settings.sandbox.imageClearance?.top ?? 0) + bodyLineHeight);
+  const sandboxFirstColumnPhotoBottom = sandboxFirstColumnTopPhoto && image
+    ? Math.max(image.y + image.height, caption && captionConsumesVerticalSpace ? caption.y + caption.height : 0) : 0;
+  const sandboxBylineLead = settings.sandbox ? initialBodyRegions
+    .filter(region => region.columnIndex === 0 && region.height >= bodyLineHeight + bylineStyle.fontSize * 1.4 + 2 &&
+      (!sandboxFirstColumnTopPhoto || region.y >= sandboxFirstColumnPhotoBottom - .5))
+    .sort((a,b) => a.y-b.y || a.x-b.x)[0] : undefined;
+  if (settings.sandbox && bylineText) {
+    const creditText = bylineText;
+    const x = sandboxBylineLead?.x ?? inset;
+    const width = Math.max(1, Math.min(columnWidth, sandboxBylineLead?.width ?? columnWidth));
+    const baseStyle = { ...bylineStyle, align: "center" as const, fontStyle: "600", lineHeight: 1.15 };
+    // Fit the complete publication/place line, leaving room for the native
+    // circular separator and its two clearances even in a narrow article.
+    const measured = measureRenderedTextWidth(creditText, baseStyle);
+    const style = { ...baseStyle, fontSize: baseStyle.fontSize * Math.min(1, Math.max(1, width - 12) / Math.max(1, measured)) };
+    const metrics = measureParagraph({ text: creditText, width, fontFamily: style.fontFamily,
+      fontStyle: style.fontStyle, fontSize: style.fontSize, lineHeight: style.lineHeight, maxLines: 1, script: "mixed" });
+    byline = applyNewspaperBylineSegments(createTextBlock(x, contentStartY, width, creditText, style, metrics, { gridSize: 1 }), style);
+    const tops = byline.lineBoxes.flatMap(line => (line.segments?.length ? line.segments : [line])
+      .filter(run => !("role" in run && run.role === "byline-dot"))
+      .map(run => run.y - (sandboxInk(run.text, run.style)?.actualBoundingBoxAscent ?? 0)));
+    const target = sandboxFirstColumnTopPhoto ? sandboxFirstColumnPhotoBottom + 2 :
+      Math.max(sandboxHeaderBottom + 3, (sandboxBylineLead?.y ?? contentStartY) -
+        (sandboxBodyInk?.actualBoundingBoxAscent ?? 0));
+    if (tops.length) byline = shiftTextBlockY(byline, target - Math.min(...tops));
+    bylineDivider = null;
+  }
+  // Move the existing summary and dateline together, retaining their line
+  // advance and internal gaps. Body flow below measures their final foot;
+  // it still uses the same page grid and printable bottom.
+  if (compactEnglishTextLeftOfPhoto && image && inlineSubheadline.length &&
+      rawLeadRegion && isTopTextLeftOfPhoto(rawLeadRegion)) {
+    const first = inlineSubheadline[0].lineBoxes[0];
+    const runs = (first?.segments?.length ? first.segments : first ? [first] : [])
+      .filter(run => !("role" in run && run.role === "byline-dot"));
+    const tops = runs.map(run => {
+      const ink = measureTextInkMetrics({ text: run.text, ...run.style });
+      return ink ? run.y + getLineHeightPx(run.style) / 2 +
+        (ink.fontAscent - ink.fontDescent) / 2 - ink.actualAscent : null;
+    });
+    if (tops.length && tops.every(top => top !== null)) {
+      let targetTop = image.y + 1;
+      if (compactEnglishWideHeadline && englishHeadlineInkBottom !== null) {
+        const ink = measureTextInkMetrics({ text: "Ag", ...resolvedBodyStyle });
+        if (ink) {
+          const offset = Math.min(resolvedBodyStyle.fontSize * 0.78,
+            bodyLineHeight / 2 + (ink.fontAscent - ink.fontDescent) / 2) - ink.actualAscent;
+          const grid = createBaselineGrid(bodyLineHeight, getPageAlignedPhase(articleBox.y, bodyLineHeight));
+          const previousY = snapToBaseline(image.y, grid, "floor");
+          const safeTop = Math.max(englishHeadlineInkBottom + 1, image.y - 3);
+          const firstBodyY = previousY + offset >= safeTop && previousY >= image.y - bodyLineHeight / 2
+            ? previousY : snapToBaseline(image.y, grid, "ceil");
+          targetTop = firstBodyY + offset;
+        }
+      }
+      const deltaY = targetTop - Math.min(...tops as number[]);
+      if (compactEnglishWideHeadline ? Math.abs(deltaY) > 0.01 : deltaY < -2) {
+        for (let index = 0; index < inlineSubheadline.length; index++) {
+          inlineSubheadline[index] = shiftTextBlockY(inlineSubheadline[index], deltaY);
+        }
+        if (byline.text) byline = shiftTextBlockY(byline, deltaY);
+        if (bylineDivider) bylineDivider = { ...bylineDivider, y: bylineDivider.y + deltaY };
+        inlineConsumedHeight += deltaY;
+      }
+    }
+  }
   const rawTotalLeadHeight =
-    compactHeadlineByline && rawLeadRegion && byline.text
+    settings.sandbox && rawLeadRegion && byline.text
+      ? Math.max(0, sandboxPrintedBottom(byline) + 3 +
+          (sandboxBodyInk?.actualBoundingBoxAscent ?? 0) - rawLeadRegion.y)
+      : compactHeadlineByline && rawLeadRegion && byline.text
       ? isSingleColumnBox
         ? Math.max(
             0,
@@ -5510,7 +6820,7 @@ function composeArticleBoxPass(
             byline.y +
               byline.height +
               bylineDividerGap +
-              (tightWideEightColumnBylineToBodyGap && !nmsReporterBylineLayoutEnabled ? 0.5 : bylineDividerToBody) -
+              (tightWideEightColumnBylineToBodyGap ? 0.5 : bylineDividerToBody) -
               rawLeadRegion.y,
           )
       : bylineRegion && rawLeadRegion && byline.text
@@ -5524,7 +6834,7 @@ function composeArticleBoxPass(
   // up to a full body-line rung leaves a visible hole before the first body
   // row. Keep the measured reserve for this shape and let the final region
   // snap below enforce the safe baseline.
-  const shouldKeepMeasuredLeadReserve = tightWideEightColumnBylineToBodyGap || twoColumnLeftPhoto;
+  const shouldKeepMeasuredLeadReserve = Boolean(settings.sandbox) || tightWideEightColumnBylineToBodyGap || twoColumnLeftPhoto || compactEnglishThreeColumnPhoto || compactEnglishPhoto || compactFrontPhoto;
   const totalLeadConsumedHeight = rawTotalLeadHeight > 0
     ? shouldKeepMeasuredLeadReserve
       ? rawTotalLeadHeight
@@ -5534,8 +6844,17 @@ function composeArticleBoxPass(
           "ceil",
         )
     : 0;
+  const cliffLeadBodyTop = (() => {
+    if (cliffBylineY === null || !byline.text) return null;
+    const ink = measureTextInkMetrics({ text: "Ag", ...resolvedBodyStyle }, false);
+    const inkTopOffset = ink ? Math.min(resolvedBodyStyle.fontSize * .78,
+      bodyLineHeight / 2 + (ink.fontAscent - ink.fontDescent) / 2) - ink.actualAscent : 0;
+    // Measure once from the dateline's real rule. Reserving another rounded
+    // byline box plus a body gap here adds an otherwise empty twelve-point row.
+    return (bylineDivider?.y ?? byline.y + byline.height) + 2 - inkTopOffset;
+  })();
   let bodyRegions =
-    totalLeadConsumedHeight > 0
+    totalLeadConsumedHeight > 0 || (cliffBylineY !== null && byline.text)
       ? [
           ...initialBodyRegions.slice(leadRegionIndex, leadRegionIndex + 1),
           ...initialBodyRegions.slice(0, leadRegionIndex),
@@ -5545,19 +6864,56 @@ function composeArticleBoxPass(
             index === 0
               ? {
                   ...region,
-                  y: region.y + totalLeadConsumedHeight,
-                  height: Math.max(0, region.height - totalLeadConsumedHeight),
+                  // A lifted Cliff dateline must lift its copy as well, even
+                  // when its measured foot precedes the old rounded region.
+                  y: cliffLeadBodyTop ?? region.y + totalLeadConsumedHeight,
+                  height: Math.max(0, region.y + region.height -
+                    (cliffLeadBodyTop ?? region.y + totalLeadConsumedHeight)),
                 }
               : region,
           )
           .filter((region) => region.height >= bodyLineHeight)
       : initialBodyRegions;
+  if (settings.sandbox && byline.text) {
+    // Reserve the compact credit only in the first column. Adjacent columns
+    // keep their original top, including copy beside a first-column photo.
+    const top = sandboxPrintedBottom(byline) + 2 + (sandboxBodyInk?.actualBoundingBoxAscent ?? 0);
+    bodyRegions = initialBodyRegions.flatMap(region => {
+      if (region.columnIndex !== 0) return [region];
+      const y=Math.max(region.y,top);
+      const height=Math.max(0,region.y+region.height-y);
+      return height>=bodyLineHeight?[{...region,y,height}]:[];
+    });
+  }
+  let sidePhotoTextLifted = false;
   if (twoColumnLeftPhoto) {
     // Body copy uses the normal text grid, not the photo's raised top edge.
     // Snap after reserving the byline; its independent 2pt photo gap stays intact.
     bodyRegions = bodyRegions.flatMap((region, index) => {
       const snapped = snapRegionToBaseline(region, lineAdvanceGrid);
       if (!snapped) return [];
+
+      // A top-left photo is positioned from the headline, while the adjacent
+      // copy is rounded to the body grid. Reclaim a visible grid-row gap only
+      // in ordinary English inside-page stories; already-close text keeps
+      // its existing position. The column's bottom stays fixed for copyfit.
+      if (
+        settings.insidePageStyle && !settings.frontPageStyle && !settings.editorialPageStyle &&
+        articleBox.contentLanguage === "english" && !settings.tightBylineToBodyGap &&
+        !factBox && !pullQuote && !settings.reservedRegions?.length && image &&
+        ["rectangular", "newspaper"].includes(resolvedImageSettings.imageWrapMode) &&
+        snapped.columnIndex === 1 && Math.abs(snapped.width - columnWidth) <= 0.5 &&
+        region.y <= bodyY + bodyLineHeight &&
+        snapped.y - image.y > bodyLineHeight / 2 &&
+        snapped.y - image.y <= bodyLineHeight * 1.5
+      ) {
+        sidePhotoTextLifted = true;
+        return [{
+          ...snapped,
+          y: image.y,
+          height: snapped.y + snapped.height - image.y,
+        }];
+      }
 
       if (twoColumnRoundedLeftPhoto && index === 0) {
         const previousBaselineY = snapToBaseline(region.y, lineAdvanceGrid, "floor");
@@ -5580,10 +6936,226 @@ function composeArticleBoxPass(
       return snapped.height >= bodyLineHeight ? [snapped] : [];
     });
   }
+  if (compactFrontPhoto && image) {
+    // Snap once, after the summary/byline reserve has been measured. Use
+    // actual letter tops to select the first safe body row; keep each
+    // region's original foot and the existing twelve-point line rhythm.
+    // Hindi's upper matras can extend above its nominal line box. Measure
+    // those marks explicitly rather than applying Latin cap-height metrics.
+    const ink = measureTextInkMetrics({
+      text: articleBox.contentLanguage === "hindi" ? "किंतु पूर्ण कृपया हैं उन्होंने" : "Ag",
+      ...resolvedBodyStyle,
+    });
+    const inkTopOffset = ink ? Math.min(resolvedBodyStyle.fontSize * 0.78,
+      bodyLineHeight / 2 + (ink.fontAscent - ink.fontDescent) / 2) - ink.actualAscent : 0;
+    const lastTitle = headline.lineBoxes.at(-1);
+    const titleRuns = lastTitle?.segments?.length ? lastTitle.segments : lastTitle ? [lastTitle] : [];
+    const titleInkBottom = titleRuns.length ? Math.max(...titleRuns.map(run => {
+      const metrics = measureTextInkMetrics({ text: run.text, ...run.style });
+      return metrics ? run.y + getLineHeightPx(run.style) / 2 +
+        (metrics.fontAscent - metrics.fontDescent) / 2 + metrics.actualDescent : headlineFlowBottom;
+    })) : headlineFlowBottom;
+    const titleBottom = Math.max(headlineFlowBottom, titleInkBottom);
+    const headingBottom = hasSubheadlineText ? Math.max(titleBottom, subheadline.y + subheadline.height) : titleBottom;
+    // English copy to the right of a photo must clear the printed headline,
+    // not the unused leading below its final line. Keeping that leading here
+    // can round an otherwise safe body row down by another twelve points.
+    const englishHeadingInkBottom = hasSubheadlineText
+      ? Math.max(titleInkBottom, subheadline.y + subheadline.height) : titleInkBottom;
+    bodyRegions = bodyRegions.flatMap(region => {
+      const besidePhoto = (region.x + region.width <= image.x + 0.5 ||
+        region.x >= image.x + image.width - 0.5) &&
+        region.y <= image.y + bodyLineHeight;
+      const belowPhoto = region.y >= image.y + image.height - 0.5 &&
+        rangesOverlap(region.x, region.x + region.width, image.x, image.x + image.width);
+      const containsLead = rawLeadRegion && region.columnIndex === rawLeadRegion.columnIndex &&
+        Math.abs(region.x - rawLeadRegion.x) <= 0.5 && totalLeadConsumedHeight > 0;
+      const top = besidePhoto && !containsLead && ink
+        ? Math.max(image.y - bodyLineHeight / 2, headingBottom + 1) :
+        belowPhoto && !containsLead ? image.y + image.height + 2 : region.y;
+      let measuredY = snapToBaseline(top - (containsLead ? 0 : inkTopOffset), lineAdvanceGrid, "ceil");
+      if (articleBox.contentLanguage === "english" && besidePhoto && !containsLead && ink &&
+          region.x >= image.x + image.width - 0.5 && measuredY + inkTopOffset - image.y > bodyLineHeight / 2) {
+        const firstSafeY = snapToBaseline(
+          Math.max(image.y - bodyLineHeight / 2, englishHeadingInkBottom + 0.5) - inkTopOffset,
+          lineAdvanceGrid, "ceil",
+        );
+        measuredY = Math.min(measuredY, Math.max(firstSafeY, measuredY - bodyLineHeight));
+      }
+      // A broad Hindi matra sample must not add a blank row to an already
+      // close side column. Retain its existing rung unless an earlier one
+      // clears the heading with the measured marks.
+      const y = articleBox.contentLanguage === "hindi" && besidePhoto && !containsLead
+        ? Math.min(measuredY, snapToBaseline(region.y, lineAdvanceGrid, "ceil")) : measuredY;
+      const bottom = snapToBaseline(region.y + region.height, lineAdvanceGrid, "floor");
+      return bottom - y >= bodyLineHeight ? [{ ...region, y, height: bottom - y }] : [];
+    });
+  }
+  // An adjacent top-photo column may arrive more than one row below the
+  // picture after header and region rounding. Do not use that inherited
+  // gap to decide whether the column is beside the photo. Correct only body
+  // regions here, after their byline/summary reserves have been applied.
+  let reclaimedEnglishFrontPhotoRows = 0;
+  if (settings.frontPageStyle && !settings.insidePageStyle && !settings.editorialPageStyle &&
+      articleBox.contentLanguage === "english" && image &&
+      !settings.tightBylineToBodyGap && !factBox && !pullQuote && !settings.reservedRegions?.length &&
+      !(articleData.editorPortraitUrl ?? "").trim() &&
+      ["top", "top-center", "top-left", "top-right", "left", "right"].includes(resolvedImageSettings.imageAlignment) &&
+      (!image.shapeType || image.shapeType === "rectangle") &&
+      image.y <= headlineLineBottom + bodyLineHeight * 2) {
+    // A composer can measure this font before its webfont has loaded. Width
+    // caches are refreshed on loadingdone, but legacy ink metrics can still
+    // describe the fallback face. Read the loaded face for this English front
+    // photo clearance only; do not alter cached metrics used by other pages.
+    const ink = measureTextInkMetrics({ text: "Ag", ...resolvedBodyStyle }, false);
+    if (ink) {
+      const inkTopOffset = Math.min(resolvedBodyStyle.fontSize * 0.78,
+        bodyLineHeight / 2 + (ink.fontAscent - ink.fontDescent) / 2) - ink.actualAscent;
+      const lastTitle = headline.lineBoxes.at(-1);
+      const runs = lastTitle?.segments?.length ? lastTitle.segments : lastTitle ? [lastTitle] : [];
+      let headingBottom = runs.length ? Math.max(...runs.map(run => {
+        const m = measureTextInkMetrics({ text: run.text, ...run.style }, false);
+        return m ? run.y + getLineHeightPx(run.style) / 2 +
+          (m.fontAscent - m.fontDescent) / 2 + m.actualDescent : headlineLineBottom;
+      })) : headlineLineBottom;
+      if (headlineSitsInBox) headingBottom = Math.max(headingBottom, headlineLineBottom,
+        headline.frameBounds ? headline.frameBounds.y + headline.frameBounds.height : 0);
+      if (hasSubheadlineText) headingBottom = Math.max(headingBottom, subheadline.y + subheadline.height);
+      const firstSafeY = snapToBaseline(
+        Math.max(image.y - bodyLineHeight / 2, headingBottom + 0.5) - inkTopOffset,
+        lineAdvanceGrid, "ceil",
+      );
+      bodyRegions = bodyRegions.map(region => {
+        const beside = region.x + region.width <= image.x + 0.5 || region.x >= image.x + image.width - 0.5;
+        const containsLead = rawLeadRegion && region.columnIndex === rawLeadRegion.columnIndex &&
+          Math.abs(region.x - rawLeadRegion.x) <= 0.5 && totalLeadConsumedHeight > 0;
+        if (!beside || containsLead || region.y >= image.y + image.height ||
+            region.y + inkTopOffset - image.y <= bodyLineHeight / 2) return region;
+        let safeY = firstSafeY;
+        for (const block of [caption, byline.text ? byline : null, ...inlineSubheadline]) {
+          if (block && block.height > 0 && rangesOverlap(region.x, region.x + region.width, block.x, block.x + block.width)) {
+            safeY = Math.max(safeY, snapToBaseline(block.y + block.height + 1 - inkTopOffset, lineAdvanceGrid, "ceil"));
+          }
+        }
+        if (safeY >= region.y - 0.5) return region;
+        reclaimedEnglishFrontPhotoRows += Math.ceil((region.y - safeY) / bodyLineHeight);
+        return { ...region, y: safeY, height: region.height + region.y - safeY };
+      });
+    }
+  }
+  if (settings.insidePageStyle && articleBox.contentLanguage === "english" && bodyRegions.length > 1) {
+    const targetBottom = Math.max(...bodyRegions.map((region) => region.y + region.height));
+    const lowestRegionByColumn = new Map<number, (typeof bodyRegions)[number]>();
+
+    for (const region of bodyRegions) {
+      const current = lowestRegionByColumn.get(region.columnIndex);
+      if (!current || region.y + region.height > current.y + current.height) {
+        lowestRegionByColumn.set(region.columnIndex, region);
+      }
+    }
+
+    bodyRegions = bodyRegions.map((region) => {
+      if (lowestRegionByColumn.get(region.columnIndex) !== region) {
+        return region;
+      }
+
+      const gap = targetBottom - (region.y + region.height);
+      if (gap <= 0 || gap > bodyLineHeight * 1.25) {
+        return region;
+      }
+
+      return {
+        ...region,
+        height: Math.max(region.height, targetBottom - region.y),
+      };
+    });
+  }
+  const alignEnglishBodyRows = Boolean(
+    !settings.sandbox && settings.insidePageStyle && !settings.frontPageStyle && !settings.editorialPageStyle &&
+    articleBox.contentLanguage === "english",
+  );
+  let reclaimedWidePhotoRows = 0;
+  if (alignEnglishBodyRows) {
+    // Use one page-wide body grid for every box and column. Independent
+    // feathering changes the pitch, while a box-local grid changes its phase.
+    const bodyGrid = createBaselineGrid(bodyLineHeight, getPageAlignedPhase(articleBox.y, bodyLineHeight));
+    const printableBottom = articleBox.height - bottomInset - requestedEndBreathingSpace;
+    const lowestBottomByColumn = new Map<number, number>();
+    for (const region of bodyRegions) {
+      lowestBottomByColumn.set(region.columnIndex, Math.max(
+        lowestBottomByColumn.get(region.columnIndex) ?? 0, region.y + region.height,
+      ));
+    }
+    const ink = measureTextInkMetrics({ text: "Ag", ...resolvedBodyStyle });
+    // Body canvases paint at 0.78em; vector text uses the font-box baseline.
+    // Require clearance in both renderers before allowing a preceding rung.
+    const inkTopOffset = ink
+      ? Math.min(resolvedBodyStyle.fontSize * 0.78,
+          bodyLineHeight / 2 + (ink.fontAscent - ink.fontDescent) / 2) - ink.actualAscent
+      : 0;
+    const lastTitleLine = headline.lineBoxes.at(-1);
+    const titleInkBottoms = (lastTitleLine?.segments?.length ? lastTitleLine.segments : lastTitleLine ? [lastTitleLine] : [])
+      .map((run) => {
+        const metrics = measureTextInkMetrics({ text: run.text, ...run.style });
+        return metrics ? run.y + getLineHeightPx(run.style) / 2 +
+          (metrics.fontAscent - metrics.fontDescent) / 2 + metrics.actualDescent : headlineFlowBottom;
+      });
+    const titleInkBottom = titleInkBottoms.length ? Math.max(...titleInkBottoms) : headlineFlowBottom;
+    bodyRegions = bodyRegions.flatMap((region, index) => {
+      let y = snapToBaseline(region.y, bodyGrid, "ceil");
+      // A photo-adjacent line may use the preceding rung when its actual
+      // glyphs still clear the headline/caption. This avoids paying for an
+      // extra empty row solely because the photo has a fractional top edge.
+      if (image && (index > 0 || (compactEnglishTextLeftOfPhoto && !byline.text && !inlineSubheadline.length)) &&
+          !factBox && !pullQuote && !settings.reservedRegions?.length) {
+        const leftOfPhoto = isTopTextLeftOfPhoto(region);
+        const besidePhoto = leftOfPhoto ||
+          (region.x >= image.x + image.width - 0.5 && region.y <= image.y + bodyLineHeight * 1.5);
+        const belowPhoto = region.y >= image.y + image.height - 0.5;
+        const photoBottom = Math.max(image.y + image.height, caption ? caption.y + caption.height : 0);
+        const photoTextTop = besidePhoto ? image.y : region.y;
+        if (besidePhoto) y = snapToBaseline(photoTextTop, bodyGrid, "ceil");
+        const previousY = snapToBaseline(photoTextTop, bodyGrid, "floor");
+        const safeInkTop = besidePhoto
+          ? Math.max(titleInkBottom + cliffHeadlineLift + 1, leftOfPhoto ? image.y - 3 : -Infinity)
+          : photoBottom + 1;
+        if ((besidePhoto || belowPhoto) && ink && previousY + inkTopOffset >= safeInkTop &&
+            previousY >= photoTextTop - bodyLineHeight / 2) y = previousY;
+        // These photos, including the mixed-category layout, can inherit a
+        // caption reserve and local grid snap before this page-grid snap. Start from the actual media foot
+        // so rounding cannot reserve another empty row below the picture.
+        if ((compactEnglishWideRightCaption || compactEnglishTwoColumnRightPhoto ||
+            (cliffDual && (!image.shapeType || image.shapeType === "rectangle"))) && belowPhoto && ink &&
+            region.x >= image.x - 0.5 && region.x + region.width <= image.x + image.width + 0.5) {
+          const firstSafeY = snapToBaseline(photoBottom + 0.5 - inkTopOffset, bodyGrid, "ceil");
+          if (firstSafeY < y - 0.5 && firstSafeY + inkTopOffset >= photoBottom + 0.5 - 0.001) {
+            reclaimedWidePhotoRows += Math.round((y - firstSafeY) / bodyLineHeight);
+            y = firstSafeY;
+          }
+        }
+      }
+      if (cliffHeadlineInkBottom !== null && headline.lineCount === 1 && ink) {
+        y = Math.max(y, snapToBaseline(cliffHeadlineInkBottom + cliffHeadlineClearance - inkTopOffset, bodyGrid, "ceil"));
+      }
+      const oldBottom = region.y + region.height;
+      const blockedBelow = obstacleRects.some(obstacle =>
+        region.x - inset < obstacle.x + obstacle.width && region.x - inset + region.width > obstacle.x &&
+        oldBottom < obstacle.y + obstacle.height && printableBottom > obstacle.y,
+      );
+      const reachesFoot = Math.abs(oldBottom - (lowestBottomByColumn.get(region.columnIndex) ?? 0)) < 0.1 &&
+        !blockedBelow && Math.abs(printableBottom - oldBottom) <= bodyLineHeight * 1.5;
+      const bottom = snapToBaseline(reachesFoot ? printableBottom : oldBottom, bodyGrid, "floor");
+      return bottom - y >= bodyLineHeight ? [{ ...region, y, height: bottom - y }] : [];
+    });
+  }
   const regionUsabilityRules: RegionUsabilityRules = {
-    minRegionWidth: Math.max(1, columnWidth * 0.2),
+    // Curved Sandbox runaround can leave a readable side strip narrower than
+    // one fifth of a wide column. Keep that space available to the existing
+    // word fitter; ordinary rectangular and native layout rules stay exact.
+    minRegionWidth: Math.max(1, settings.sandbox?.imageFlowBands ? Math.min(columnWidth * 0.2, resolvedBodyStyle.fontSize * 6) : columnWidth * 0.2),
     minRegionLines: 1,
   };
+  if (settings.sandbox?.continuousBodyFlow) bodyRegions = continuousBodyRegions(bodyRegions, settings.sandbox.preserveBodyTypography ? getLineHeightPx(resolvedBodyStyle) : getBaselineLineAdvance(bodyLineHeight, baselineGrid), regionUsabilityRules.minRegionWidth);
   const enableBodyDropCap = Boolean(settings.enableDropCap || hasAkhandEditorialAuthorIdentity);
   const dropCapComposition = composeDropCap({
     enabled: enableBodyDropCap,
@@ -5600,20 +7172,40 @@ function composeArticleBoxPass(
     baselineGrid,
     resolvedBodyStyle,
     typographyControls,
-    twoColumnLeftPhoto ? 0 : isLowerFrontPagePackage ? 0.18 : 1,
-    // Re-wrap per region on the editorial page only, where a box's copy runs
-    // around a portrait and its regions are therefore different widths. Every
-    // other page's regions are equal-width columns, so the single wrap they
-    // have always used produces exactly the same lines.
-    Boolean(settings.editorialPageStyle),
+    twoColumnLeftPhoto ? 0 : settings.sandbox ? 0.08 : compactEnglishThreeColumnPhoto ? 0.08 : isLowerFrontPagePackage ? 0.18 : 1,
+    // Authored photos and cut-ins can split a sandbox column into different
+    // widths. Wrap each fragment at its own width so a narrow runaround does
+    // not spread short lines across every full-width column in the article.
+    Boolean(settings.editorialPageStyle || settings.sandbox),
     Boolean(settings.suppressBodySegments),
     Boolean(settings.englishBodyHyphenation && articleBox.contentLanguage === "english"),
     Boolean(settings.constrainBodySegments && articleBox.contentLanguage === "english"),
     settings.bodyColumnEdgeInsetPt ?? 0,
     Boolean(settings.nativeBodyJustifyText && articleBox.contentLanguage === "english"),
-    twoColumnLeftPhoto,
+    twoColumnLeftPhoto || alignEnglishBodyRows,
     articleBox.contentLanguage === "english" ? "english" : "hindi",
+    alignEnglishBodyRows,
+    Math.max(compactEnglishTextLeftOfPhoto ? 2 : 0,
+      reclaimedEnglishFrontPhotoRows > 0 ? reclaimedEnglishFrontPhotoRows + 1 : 0,
+      reclaimedWidePhotoRows + reclaimedEnglishHeadlineRows > 0
+        ? reclaimedWidePhotoRows + reclaimedEnglishHeadlineRows + 2 : 0),
+    compactEnglishWideHeadline ? 3 : 4,
+    alignEnglishBodyRows && Boolean(typographySettings.fontSizeOverrides &&
+      Object.keys(typographySettings.fontSizeOverrides).length),
+    Boolean(settings.sandbox),
+    Boolean(settings.sandbox?.preserveBodyTypography),
   );
+  if (sidePhotoTextLifted && image && !alignEnglishBodyRows) {
+    // Keep the newly aligned column's bottom filled using the existing small
+    // leading adjustment. The photo/byline column retains its original rhythm.
+    bodyFlow.columns = bodyFlow.columns.map((column) =>
+      column.columnIndex === 1 && Math.abs(column.y - image.y) <= 0.5
+        ? justifyColumnsVertically({
+            columns: [column], maxAdjustmentRatio: 0.08, baselineGridSize: baselineGrid.gridSize,
+          }).columns[0]
+        : column,
+    );
+  }
   const generatedColumnIndexes = new Set(bodyRegions.map((region) => region.columnIndex));
   const usableColumnIndexes = new Set(bodyFlow.flow.regions.map((region) => region.region.columnIndex));
   const usedColumns = usableColumnIndexes.size;
@@ -5697,6 +7289,196 @@ function composeArticleBoxPass(
   });
   const fitStatus = getEditorialFitStatus(fitMetrics);
 
+  // Balance the extra clearance introduced by the English page grid without
+  // changing any body region, fitted copy, or row position. Move the byline
+  // and its rule together only when the space below the rule is excessive.
+  if (alignEnglishBodyRows && cliffBylineY === null && byline.text && bylineDivider &&
+      !factBox && !pullQuote && !settings.reservedRegions?.length &&
+      !(articleData.editorPortraitUrl ?? "").trim()) {
+    const firstBodyY = Math.min(...bodyFlow.columns.flatMap(column => column.lines)
+      .filter(line => line.y >= byline.y + byline.height &&
+        rangesOverlap(line.x, line.x + line.width, bylineDivider!.x, bylineDivider!.x + bylineDivider!.width))
+      .map(line => line.y));
+    const extraGap = firstBodyY - bylineDivider.y - bylineDividerToBody;
+    const deltaY = Number.isFinite(extraGap) && extraGap > 2
+      ? Math.min(englishRightPhotoBylineY !== null ? 2 : bodyLineHeight / 2, extraGap) : 0;
+    const crossesMedia = [image, caption].some(region => region &&
+      rangesOverlap(byline.x, byline.x + byline.width, region.x, region.x + region.width) &&
+      rangesOverlap(byline.y + deltaY, byline.y + byline.height + deltaY, region.y, region.y + region.height));
+    if (deltaY > 0 && !crossesMedia) {
+      byline = {
+        ...byline,
+        y: byline.y + deltaY,
+        lineBoxes: byline.lineBoxes.map(line => ({
+          ...line, y: line.y + deltaY,
+          ...(line.segments ? { segments: line.segments.map(segment => ({ ...segment, y: segment.y + deltaY })) } : {}),
+        })),
+        ...(byline.layoutBounds ? { layoutBounds: { ...byline.layoutBounds, y: byline.layoutBounds.y + deltaY } } : {}),
+        ...(byline.frameBounds ? { frameBounds: { ...byline.frameBounds, y: byline.frameBounds.y + deltaY } } : {}),
+      };
+      bylineDivider = { ...bylineDivider, y: bylineDivider.y + deltaY };
+    }
+  }
+
+  let finalImage = image;
+  let finalKicker = kicker;
+  let finalStrap = strap;
+  // Position English furniture against the already fitted body grid. Its
+  // reserved regions and every body baseline remain unchanged. Keep a photo's
+  // bottom fixed so its caption and byline cannot acquire another spacing gap.
+  if (alignEnglishBodyRows && !headlineSitsInBox && !hasSubheadlineText &&
+      !factBox && !pullQuote &&
+      !settings.reservedRegions?.length && !(articleData.editorPortraitUrl ?? "").trim()) {
+    let headingShift = compactInsideSingleColumnByline && byline.text
+      ? Math.max(0, byline.y - Math.ceil(compactBylineY)) : 0;
+    if (compactInsideSingleColumnByline && byline.text) {
+      const last = headline.lineBoxes.at(-1);
+      const first = byline.lineBoxes[0];
+      const titleRuns = last?.segments?.length ? last.segments : last ? [last] : [];
+      const labelRuns = (first?.segments?.length ? first.segments : first ? [first] : [])
+        .filter(run => !("role" in run && run.role === "byline-dot"));
+      const inkEdge = (run: ArticleLayoutTextLine, bottom: boolean) => {
+        const metrics = measureTextInkMetrics({ text: run.text, ...run.style });
+        return metrics ? run.y + getLineHeightPx(run.style) / 2 +
+          (metrics.fontAscent - metrics.fontDescent) / 2 +
+          (bottom ? metrics.actualDescent : -metrics.actualAscent) : null;
+      };
+      const titleBottoms = titleRuns.map(run => inkEdge(run, true));
+      const labelTops = labelRuns.map(run => inkEdge(run, false));
+      if (titleBottoms.length && labelTops.length && [...titleBottoms, ...labelTops].every(edge => edge !== null)) {
+        const excess = Math.min(...labelTops as number[]) - Math.max(...titleBottoms as number[]) -
+          3 - headlineToBylineExtraGap;
+        headingShift = Math.min(bodyLineHeight, Math.max(0, excess));
+      }
+    }
+    if (image && ["top-left", "left"].includes(resolvedImageSettings.imageAlignment) &&
+        ["rectangular", "newspaper"].includes(resolvedImageSettings.imageWrapMode) &&
+        (!image.shapeType || image.shapeType === "rectangle")) {
+      const beside = bodyFlow.columns.flatMap(column => column.lines)
+        .filter(line => line.x >= image!.x + image!.width - 0.5 &&
+          line.y >= image!.y - bodyLineHeight / 2 && line.y <= image!.y + bodyLineHeight * 1.5)
+        .sort((a, b) => a.y - b.y)[0];
+      const ink = beside && measureTextInkMetrics({ text: beside.text, ...beside.style });
+      const inkTop = beside && ink ? beside.y + beside.style.fontSize * 0.78 - ink.actualAscent : null;
+      const excess = inkTop !== null ? inkTop - image.y - 1 : 0;
+      if (excess > 2) {
+        const deltaY = Math.min(Math.max(bodyLineHeight / 2, headline.style.fontSize / 2), image.height * 0.15, excess);
+        const minimumPhotoHeight = caption && articleData.caption.position.startsWith("overlay-")
+          ? Math.max(24, caption.height + 12) : 24;
+        if (image.height - deltaY >= minimumPhotoHeight) {
+          const crop = coverCrop && sourceWidth && sourceHeight ? computeImageCoverCrop({
+            sourceWidth, sourceHeight, frameWidth: image.width, frameHeight: image.height - deltaY, focalPointY: 0.3,
+          }) : null;
+          finalImage = {
+            ...image, y: image.y + deltaY, height: image.height - deltaY,
+            label: shiftTextBlockY(image.label, deltaY / 2),
+            ...(crop ? { coverCropX: crop.sourceX, coverCropY: crop.sourceY,
+              coverCropWidth: crop.sourceWidth, coverCropHeight: crop.sourceHeight } : {}),
+          };
+          headingShift = deltaY;
+        }
+      }
+    }
+    if (headingShift > 0 && !compactCliffHeading) {
+      headline = shiftTextBlockY(headline, headingShift);
+      if (kicker && !isNarrowKicker) finalKicker = {
+        ...kicker, y: kicker.y + headingShift, textBlock: shiftTextBlockY(kicker.textBlock, headingShift),
+      };
+      if (strap) finalStrap = {
+        ...strap, y: strap.y + headingShift, textBlock: shiftTextBlockY(strap.textBlock, headingShift),
+      };
+    }
+  }
+
+  // Fill excess clearance below an English photo without moving any fitted
+  // body row. The nearest visible byline, summary or body glyph sets its foot;
+  // the dynamic bottom caption follows the new foot at the end of composition.
+  if (compactEnglishPhoto && finalImage && finalImage.x <= inset + 0.5 && !factBox && !pullQuote &&
+      (!finalImage.shapeType || finalImage.shapeType === "rectangle") &&
+      (!caption || articleData.caption.position.startsWith("overlay-bottom"))) {
+    const photoBottom = finalImage.y + finalImage.height;
+    const nextTops: number[] = [];
+    const addTop = (line: ArticleLayoutTextLine, body: boolean) => {
+      if (!rangesOverlap(line.x, line.x + line.width, finalImage!.x, finalImage!.x + finalImage!.width) ||
+          line.y < photoBottom - 0.5) return;
+      for (const run of line.segments?.length ? line.segments : [line]) {
+        if ("role" in run && run.role === "byline-dot") continue;
+        const ink = measureTextInkMetrics({ text: run.text, ...run.style });
+        if (ink) nextTops.push(run.y + (body ? run.style.fontSize * 0.78 :
+          getLineHeightPx(run.style) / 2 + (ink.fontAscent - ink.fontDescent) / 2) - ink.actualAscent);
+      }
+    };
+    for (const block of [byline, ...inlineSubheadline]) if (block.lineBoxes[0]) addTop(block.lineBoxes[0], false);
+    for (const column of bodyFlow.columns) if (column.lines[0]) addTop(column.lines[0], true);
+    const extra = nextTops.length ? Math.min(...nextTops) - photoBottom - 3 : 0;
+    if (extra > 2) {
+      const height = finalImage.height + extra;
+      const crop = coverCrop && sourceWidth && sourceHeight ? computeImageCoverCrop({
+        sourceWidth, sourceHeight, frameWidth: finalImage.width, frameHeight: height, focalPointY: 0.3,
+      }) : null;
+      finalImage = {
+        ...finalImage, height, label: shiftTextBlockY(finalImage.label, extra / 2),
+        ...(crop ? { coverCropX: crop.sourceX, coverCropY: crop.sourceY,
+          coverCropWidth: crop.sourceWidth, coverCropHeight: crop.sourceHeight } : {}),
+      };
+    }
+  }
+
+  // Wide English leads can retain the headline's unused bottom leading above
+  // their bullets and photo. Close that visible remainder after composition,
+  // without changing the perfected photo/text spacing or any fitted body row.
+  if (alignEnglishBodyRows && !headlineSitsInBox && !factBox && !pullQuote &&
+      !(compactCliffHeading && cliffBylineY !== null) &&
+      !settings.reservedRegions?.length && !(articleData.editorPortraitUrl ?? "").trim()) {
+    const last = headline.lineBoxes.at(-1);
+    const runs = last?.segments?.length ? last.segments : last ? [last] : [];
+    const inkEdge = (run: ArticleLayoutTextLine, bottom: boolean, body = false) => {
+      const ink = measureTextInkMetrics({ text: run.text, ...run.style });
+      return ink ? run.y + (body ? run.style.fontSize * 0.78 :
+        getLineHeightPx(run.style) / 2 + (ink.fontAscent - ink.fontDescent) / 2) +
+        (bottom ? Math.max(ink.actualDescent, run.style.textDecoration === "underline" ? run.style.fontSize * 0.2 : 0)
+          : -ink.actualAscent) : null;
+    };
+    const bottoms = runs.map(run => inkEdge(run, true));
+    const nextTops: number[] = [];
+    for (const block of [byline, ...inlineSubheadline]) {
+      const first = block.text ? block.lineBoxes[0] : null;
+      const segments = first?.segments?.length ? first.segments : first ? [first] : [];
+      for (const run of segments) {
+        if ("role" in run && run.role === "byline-dot") continue;
+        const top = inkEdge(run, false);
+        if (top !== null) nextTops.push(top);
+      }
+    }
+    if (subheadline.text) nextTops.push(subheadline.containerBounds?.y ?? subheadline.frameBounds?.y ?? subheadline.y);
+    if (finalImage) nextTops.push(finalImage.y);
+    if (caption && articleData.caption.position === "above-image") nextTops.push(caption.y);
+    for (const column of bodyFlow.columns) {
+      const first = column.lines[0];
+      // Left-hand copy already clears the headline's final image-based foot.
+      // Keep that headline/photo gap independent of which safe grid rung the
+      // adjacent text uses, as it was before reclaiming the empty row.
+      if (first && isTopTextLeftOfPhoto(column)) continue;
+      const top = first ? inkEdge(first, false, true) : null;
+      if (top !== null) nextTops.push(top);
+    }
+    if (bottoms.length && bottoms.every(bottom => bottom !== null) && nextTops.length) {
+      const bottom = Math.max(...bottoms as number[]);
+      const nextTop = Math.min(...nextTops);
+      const extra = nextTop - bottom - 4 - headlineToBylineExtraGap;
+      const deltaY = extra > 1 ? extra : 0;
+      if (deltaY > 0) {
+        headline = shiftTextBlockY(headline, deltaY);
+        if (finalKicker && !isNarrowKicker) finalKicker = {
+          ...finalKicker, y: finalKicker.y + deltaY, textBlock: shiftTextBlockY(finalKicker.textBlock, deltaY),
+        };
+        if (finalStrap) finalStrap = {
+          ...finalStrap, y: finalStrap.y + deltaY, textBlock: shiftTextBlockY(finalStrap.textBlock, deltaY),
+        };
+      }
+    }
+  }
+
   // ── Decorative Dotted Dividers ────────────────────────────────────────────
   // Randomly add 1–2 small close-packed dotted horizontal rules to approximately
   // 1/3 of stories (newspaper Dainik Bhaskar / Rajasthan Patrika style).
@@ -5744,9 +7526,9 @@ function composeArticleBoxPass(
       );
     const lineCrossesImage = (y: number, x: number, width: number) =>
       Boolean(
-        image &&
-          rangesOverlap(x, x + width, image.x, image.x + image.width) &&
-          rangesOverlap(y - 3, y + 3, image.y, image.y + image.height),
+        finalImage &&
+          rangesOverlap(x, x + width, finalImage.x, finalImage.x + finalImage.width) &&
+          rangesOverlap(y - 3, y + 3, finalImage.y, finalImage.y + finalImage.height),
       );
     const addDivider = (x: number, y: number, width: number) => {
       const safeY = Math.round(y);
@@ -5801,7 +7583,8 @@ function composeArticleBoxPass(
   // `containerStyles.article` is optional — fall back to the engine default so
   // the outline still applies on stories that carry no explicit article style.
   const baseArticleContainerStyle = containerStyles.article ?? defaultContainerStyles.article;
-  if (!settings.suppressArticleContainerBorder && isNarrowKicker && kicker && baseArticleContainerStyle) {
+  // English Indian inside pages retain their existing outline after badge removal.
+  if (!settings.suppressArticleContainerBorder && isNarrowKicker && (kicker || hideEnglishIndianInsideBadge) && baseArticleContainerStyle) {
     finalContainerStyles = {
       ...containerStyles,
       article: {
@@ -5833,6 +7616,20 @@ function composeArticleBoxPass(
   }
 
 
+  // Canvas/Konva strokes are centered on the box edges. With the compact
+  // 3 pt row gap, cap outlines at 1 pt so adjacent boxes retain at least
+  // 2 pt of clear space. Apply after fitting to preserve every content position.
+  if (
+    settings.insidePageStyle && !settings.frontPageStyle && !settings.editorialPageStyle &&
+    isCompactEnglishIndianInsidePage(editorialTemplateId, "inside", articleBox.contentLanguage) &&
+    (finalContainerStyles.article?.containerBorderWidth ?? 0) > 1
+  ) {
+    finalContainerStyles = {
+      ...finalContainerStyles,
+      article: { ...finalContainerStyles.article!, containerBorderWidth: 1 },
+    };
+  }
+
   let bylinePortrait: ArticleLayoutRegion | null = null;
   const nmsBylinePortraitUrl = (articleData.editorPortraitUrl ?? "").trim();
   if (
@@ -5853,20 +7650,39 @@ function composeArticleBoxPass(
     byline = shiftTextBlockX(byline, portraitSize + portraitGap);
   }
 
+  // Change only the visible English caption panel. Composition above keeps
+  // its original reserve so photo placement, crop, bylines and every body
+  // baseline remain identical to the already verified layout.
+  const finalCaption = alignEnglishBodyRows && finalImage && caption &&
+    ["overlay-bottom", "overlay-bottom-gradient"].includes(articleData.caption.position)
+    ? createCaptionLayout({
+        caption: articleData.caption, image: finalImage, fallbackY: finalImage.y + finalImage.height,
+        width: finalImage.width, style: captionStyle, baselineGrid, typographyControls, containerStyles,
+        dynamicBottomHeight: true,
+      })
+    : caption;
+
+  // Add the requested photo/dateline breathing room only after fitting and
+  // final photo sizing. The divider and every body row retain their positions.
+  if (alignEnglishBodyRows && compactEnglishPhoto && twoColumnLeftPhoto &&
+      forceBylineBelowFirstColumnImage && byline.text && !inlineSubheadline.length) {
+    byline = shiftTextBlockY(byline, 2);
+  }
+
   return {
-    kicker,
-    strap,
+    kicker: finalKicker,
+    strap: finalStrap,
     headline,
     subheadlineBackground,
     subheadline,
     inlineSubheadline: inlineSubheadline.length > 0 ? inlineSubheadline : undefined,
     byline,
     bylinePortrait,
-    image,
+    image: finalImage,
     editorialFloatImage,
     factBox,
     pullQuote,
-    caption,
+    caption: finalCaption,
     decorativeDividers: decorativeDividers.length > 0 ? decorativeDividers : undefined,
     body: {
       x: inset,
@@ -5967,7 +7783,7 @@ function composeArticleBoxPass(
       headlineMaxOverflowPx: Math.max(0, ...headlineLineOverflowPx),
       headlineAverageFillPercent,
       headlineUnusedPixels,
-      imageHeight: image?.height ?? 0,
+      imageHeight: finalImage?.height ?? 0,
       imageCoveragePercent,
       textCoveragePercent: Math.max(0, Math.round((100 - imageCoveragePercent) * 10) / 10),
       generatedRegions: bodyRegions.length,

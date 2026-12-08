@@ -1,3 +1,4 @@
+import {shapeExclusionBands} from "@/lib/sandbox/shapeGeometry";
 import type { ArticleBoxModel, ArticleData, ArticleLayout, ArticleCompositionSettings, StoryTypographySettings } from "@/types/editor";
 import { richTextToPlainText } from "@/engines/RichText/RichTextUtils";
 import { SentenceEndFittingEngine } from "@/engines/TypographyEngine/SentenceEndFittingEngine";
@@ -108,15 +109,17 @@ export const inspectArticleQuality = (
       width: layout.image.width,
       height: layout.image.height,
     };
+    const shaped=compositionSettings?.sandbox?.imageFlowBands&&layout.image.sandboxShape;
+    const imageRegions=shaped?shapeExclusionBands(imgRect,{...shaped,padding:0}):[imgRect];
     for (const col of layout.body.columns) {
       for (const line of col.lines) {
         const lineRect = {
-          x: col.x + line.x,
-          y: col.y + line.y,
+          x: compositionSettings?.sandbox ? line.x : col.x + line.x,
+          y: compositionSettings?.sandbox ? line.y : col.y + line.y,
           width: line.width,
-          height: (articleBox.bodyFontSize ?? 10) * 1.2,
+          height: compositionSettings?.sandbox ? line.height : (articleBox.bodyFontSize ?? 10) * 1.2,
         };
-        if (rectsOverlap(lineRect, imgRect, 1.0)) {
+        if (imageRegions.some(region=>rectsOverlap(lineRect, region, 1.0))) {
           imageCollision = true;
           break;
         }

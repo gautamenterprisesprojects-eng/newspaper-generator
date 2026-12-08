@@ -1,0 +1,14 @@
+.surface::selection,
+.surface *::selection {
+  background: rgb(0 140 255 / 28%);
+  color: transparent;
+  -webkit-text-fill-color: transparent;
+}
+@media print {
+  .surface { display: none !important; }
+}
+
+.surface[data-ink="true"] [data-copy-start] {
+  color: var(--ink-color) !important;
+  -webkit-text-fill-color: var(--ink-color) !important;
+}

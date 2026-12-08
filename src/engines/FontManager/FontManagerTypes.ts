@@ -1,6 +1,7 @@
 export type NewspaperFontRole =
   | "sans"
   | "serif"
+  | "englishBody"
   | "editorialHeadline"
   | "bodySerifCondensed"
   | "headlineRozha"

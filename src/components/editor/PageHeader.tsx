@@ -24,6 +24,8 @@ import {
 import type { ResolvedHeaderSlot, ResolvedPageHeader } from "@/types/header";
 import type { PageMaster, PageType } from "@/types/page";
 import { POINTS_PER_INCH } from "@/utils/page";
+import { SWADESH_PLAIN_NINE_MASTER, fitSwadeshPlainNineHeaderSource } from "@/engines/TemplateLayout/SwadeshPlainNine";
+import { cropCliffDualHeaderSource, getCliffDualHeaderBottomRatio, isCliffDualHeaderMaster } from "@/engines/HeaderSystem/CliffDualHeader";
 
 type PageHeaderProps = {
   pageMaster: PageMaster;
@@ -45,6 +47,8 @@ type PageHeaderProps = {
 };
 
 const toPoints = (inches: number) => inches * POINTS_PER_INCH;
+const resolvePlainNineInsideHeader = async (source: string, values: InsideHeaderDynamicValues) =>
+  fitSwadeshPlainNineHeaderSource(await resolveInsideHeaderSvgSource(source, values));
 const fontFamilyForSlot = (slot: ResolvedHeaderSlot) =>
   slot.fontFamily === "serif"
     ? getNewspaperFontStack("serif")
@@ -260,7 +264,7 @@ function useLiveHeaderBannerSource<Values>(
       active = false;
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [templateUrl, valuesKey]);
+  }, [templateUrl, valuesKey, resolve]);
 
   return resolvedSource;
 }
@@ -290,7 +294,7 @@ export function PageHeader({
   // (per explicit publisher request, after the edge-to-edge bleed above was
   // fixed to align exactly) -- a deliberate slight overhang rather than a
   // flush match, still nowhere near the old full-page bleed.
-  const HEADER_STRETCH_FRACTION = 0.005;
+  const HEADER_STRETCH_FRACTION = pageMaster.id === SWADESH_PLAIN_NINE_MASTER.id ? 0 : 0.005;
   const contentX = toPoints(pageMaster.contentX);
   const contentWidth = toPoints(pageMaster.contentWidth);
   const headerStretch = contentWidth * HEADER_STRETCH_FRACTION;
@@ -321,6 +325,7 @@ export function PageHeader({
           teaserHeadline: frontHeaderTeaser?.headline,
           teaserImageUrl: frontHeaderTeaser?.imageUrl,
           dailyThought: resolvedHeader.dailyThought,
+          absoluteTeaserSlots: resolvedHeader.header.absoluteTeaserSlots,
         }
       : null;
   // `right.text` is already the combined "{{city}},{{day}} {{dayOfMonth}}
@@ -340,12 +345,26 @@ export function PageHeader({
   // (rules of hooks) — each is a no-op pass-through unless its own kind is
   // the active, live-SVG one, so only one ever actually resolves anything.
   const liveFrontBannerSource = useLiveHeaderBannerSource(headerBannerSource, frontDynamicValues, resolveFrontHeaderSvgSource);
-  const liveInsideBannerSource = useLiveHeaderBannerSource(headerBannerSource, insideDynamicValues, resolveInsideHeaderSvgSource);
+  const liveInsideBannerSource = useLiveHeaderBannerSource(headerBannerSource, insideDynamicValues,
+    pageMaster.id === SWADESH_PLAIN_NINE_MASTER.id ? resolvePlainNineInsideHeader : resolveInsideHeaderSvgSource);
   const liveHeaderBannerSource = frontDynamicValues
     ? liveFrontBannerSource
     : insideDynamicValues
       ? liveInsideBannerSource
       : headerBannerSource;
+  const cropRatio = headerKind === "inside" && isCliffDualHeaderMaster(pageMaster)
+    ? getCliffDualHeaderBottomRatio(pageMaster) : 1;
+  const [croppedHeader, setCroppedHeader] = useState<{ input: string; ratio: number; source: string } | null>(null);
+  useEffect(() => {
+    if (!liveHeaderBannerSource || cropRatio === 1) return;
+    let active = true;
+    cropCliffDualHeaderSource(liveHeaderBannerSource, cropRatio).then(source => {
+      if (active) setCroppedHeader({ input: liveHeaderBannerSource, ratio: cropRatio, source });
+    });
+    return () => { active = false; };
+  }, [liveHeaderBannerSource, cropRatio]);
+  const renderedHeaderSource = cropRatio === 1 ? liveHeaderBannerSource
+    : croppedHeader && croppedHeader.input === liveHeaderBannerSource && croppedHeader.ratio === cropRatio ? croppedHeader.source : undefined;
 
   if (masterHeaderEnabled && !resolvedHeader) {
     return null;
@@ -380,14 +399,15 @@ export function PageHeader({
     <>
     <Group listening={false} name="protected-master-header" x={headerX} y={frontTopGap}>
       <HeaderBannerImage
-        source={liveHeaderBannerSource}
+        source={renderedHeaderSource}
         x={0}
         y={0}
         width={headerWidth}
         height={bannerHeight}
         opacity={0.95}
       />
-      {resolvedHeader?.header.kind === "front" && !isLiveHeaderSvgUrl(resolvedHeader.header.headerImageUrl)
+      {resolvedHeader?.header.kind === "front" &&
+      !isLiveHeaderSvgUrl(resolvedHeader.header.headerImageUrl)
         ? (() => {
             const front = resolvedHeader.header;
             const geometry = getFrontHeaderOverlayGeometry(headerWidth, bannerHeight, front.maskColors);

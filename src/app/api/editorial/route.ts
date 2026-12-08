@@ -26,7 +26,7 @@ const EDITORIAL_API_KEY =
   process.env.EDITORIAL_API_KEY ||
   process.env.GAUTAM_NEWS_API_KEY ||
   process.env.NEWSWIRE_API_KEY ||
-  "1f167aa0133f4836b63de2e751228b55a5b730bd95df43379c2901bbe1a7d4d3";
+  "";
 
 /** A record as the upstream editorial endpoint returns it. */
 type UpstreamEditorialRecord = {

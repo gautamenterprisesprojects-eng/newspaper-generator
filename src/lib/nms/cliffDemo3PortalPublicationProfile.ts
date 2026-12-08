@@ -106,6 +106,7 @@ export const fetchCliffDemo3PortalPublicationProfile = async (
   const response = await fetch(`${apiBase}/publisher/profile/${publisherId}`, {
     headers: { Authorization: `Bearer ${token}` },
     cache: "no-store",
+    signal: AbortSignal.timeout(20000),
   });
   if (!response.ok) {
     console.warn("[cliffdemo3 portal profile] fetch failed", response.status);

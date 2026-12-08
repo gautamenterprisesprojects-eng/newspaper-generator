@@ -1,0 +1,11 @@
+import React from 'react';
+import {createRoot} from 'react-dom/client';
+import SandboxWorkbench from '../src/components/sandbox/SandboxWorkbench';
+import {composeEditorialPage} from '../src/lib/sandbox/pageComposition';
+import {compileLayout} from '../src/lib/sandbox/compiler';
+import {exportEditorialPdf} from '../src/lib/sandbox/pagePdf';
+import {createRegion} from '../src/lib/sandbox/regions';
+import {waitForSandboxFonts} from '../src/lib/sandbox/fonts';
+import '../src/app/globals.css';
+const root=createRoot(document.getElementById('root')!);
+Object.assign(window,{BulletinTests:{composeEditorialPage,compileLayout,exportEditorialPdf,createRegion,waitForSandboxFonts,show(document:Parameters<typeof composeEditorialPage>[0]){root.render(<SandboxWorkbench key={document.id} initialDocument={document} onClose={()=>{}} onSaved={()=>{}}/>);}}});

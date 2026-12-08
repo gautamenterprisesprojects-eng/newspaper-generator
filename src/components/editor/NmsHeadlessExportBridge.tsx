@@ -44,6 +44,7 @@ import { sampleImageColorsAt } from "@/lib/sampleImageColors";
 import { getHeaderMaskSamplePoints } from "@/engines/HeaderSystem/HeaderSlotGeometry";
 import { clearTextMeasurementCache } from "@/engines/TypographyEngine/TextMeasure";
 import { prepareNmsEditorRailImportStories } from "@/lib/nms/nmsEditorRailImport";
+import { assertNmsEditionIntegrity } from "@/lib/nms/nmsEditionIntegrity";
 
 const words = (text: string) => text.trim().split(/\s+/u).filter(Boolean);
 
@@ -136,8 +137,7 @@ const buildNmsPageImageSources = (
     const photoAssetId = documentStory?.photo ?? null;
     const asset = photoAssetId ? state.document.assets[photoAssetId] : null;
     const fromAsset = textValue(asset?.previewUrl || asset?.source || "");
-    const fromWire = textValue(chunk[index]?.imageUrl || "");
-    const raw = fromAsset || fromWire;
+    const raw = fromAsset;
     if (raw) {
       sources[story.id] = getPrintableImageSource(raw);
     }
@@ -213,19 +213,7 @@ const namespaceActivePageStories = (pageIndex: number) => {
   });
 };
 
-type NmsBylineOptions = {
-  useNewspaperByline: boolean;
-  reporterNameAboveByline: boolean;
-};
-
-const toNewswireStory = (
-  article: NmsBundleArticle,
-  index: number,
-  bylineOptions: NmsBylineOptions = {
-    useNewspaperByline: false,
-    reporterNameAboveByline: false,
-  },
-): NewswireStory => {
+const toNewswireStory = (article: NmsBundleArticle, index: number): NewswireStory => {
   const headline = textValue(article.headline) || textValue(article.originalHeadline) || `NMS Story ${index + 1}`;
   const body = cleanNmsBody(textValue(article.body) || textValue(article.originalBody) || "", headline);
   const imageUrl = pickNmsArticleImageUrl(article);
@@ -233,24 +221,14 @@ const toNewswireStory = (
   const subheadline = extractNmsSubheadline(article, subheadings);
   const imageCaption = extractNmsImageCaption(article);
   const category = textValue(article.category) || "National";
-  const bylineObj =
-    article.byline && typeof article.byline === "object"
-      ? (article.byline as { name?: unknown; designation?: unknown; place?: unknown })
-      : null;
-  const nestedReporter =
-    article.article && typeof article.article === "object"
-      ? (article.article as typeof article.article & { reporter?: NmsBundleArticle["reporter"] }).reporter
-      : null;
-  // NMS normally carries the uploader in `reporter`. Keep the structured
-  // byline and nested article copies as fallbacks so a sub-editor's own upload
-  // cannot lose its author identity during bundle rewriting/normalization.
-  const explicitReporterName =
-    textValue(article.reporter?.nameHi) ||
-    textValue(article.reporter?.name) ||
-    textValue(nestedReporter?.nameHi) ||
-    textValue(nestedReporter?.name) ||
-    textValue(bylineObj?.name);
+  const nested = article.article as (typeof article.article & { reporter?: NmsBundleArticle["reporter"] }) | undefined;
+  const explicitReporterName = textValue(article.reporter?.nameHi) || textValue(article.reporter?.name)
+    || textValue(nested?.reporter?.nameHi) || textValue(nested?.reporter?.name)
+    || textValue(article.byline?.name)
+    || textValue((article as NmsBundleArticle & { reporterName?: unknown }).reporterName);
   const reporterName = explicitReporterName || "द क्लिफ न्यूज़";
+  const bylineObj =
+    article.byline && typeof article.byline === "object" ? (article.byline as { designation?: unknown; place?: unknown }) : null;
   const reporterDesignation =
     textValue(article.reporter?.printDesignation) ||
     textValue(article.reporter?.designation) ||
@@ -281,13 +259,8 @@ const toNewswireStory = (
     sourceTitle: "NMS",
     sourceUrl: "",
     publishedAt: null,
-    // When the recipe keeps the publication byline, leave this empty so the
-    // import's page-level byline remains authoritative. The original reporter
-    // is carried separately and becomes a compact line above it.
-    bylineName: bylineOptions.useNewspaperByline ? "" : bylineName,
-    ...(bylineOptions.reporterNameAboveByline && explicitReporterName
-      ? { nmsReporterNameAboveByline: explicitReporterName }
-      : {}),
+    bylineName,
+    nmsReporterNameAboveByline: explicitReporterName || undefined,
     photoCredit: "",
   } as NewswireStory;
 };
@@ -418,6 +391,7 @@ export function NmsHeadlessExportBridge() {
         if (!Array.isArray(plannedPages) || plannedPages.length === 0) {
           throw new Error("NMS export payload missing sequential edition plan.");
         }
+        assertNmsEditionIntegrity(payload);
 
         console.log("[NMS export bridge] sequential pages", plannedPages.map((page) => ({
           pageNumber: page.pageNumber,
@@ -453,78 +427,53 @@ export function NmsHeadlessExportBridge() {
           };
         }).portalPublicationProfile
           || (payload as NmsBundlePayload & { meta?: { portalPublicationProfile?: unknown } }).meta?.portalPublicationProfile;
-        const cliffDemo3Target = isCliffDemo3PublisherIdentity(
-          String(payload.pagemint_user_id || payload.pagemint_target_id || "").trim(),
-        );
-        if (recipe && cliffDemo3Target) {
-          const patch: {
+        if (recipe && portalProfile) {
+          const patch = buildPublicationProfilePatchFromPortal(portalProfile as {
             city?: string;
-            price?: string;
-            establishedText?: string;
-            volumeLabel?: string;
-          } = portalProfile
-            ? buildPublicationProfilePatchFromPortal(portalProfile as {
-                city?: string;
-                cover_price?: string | number;
-                publication_start_year?: number | string | null;
-                last_volume_number?: number | string | null;
-              })
-            : {};
-          // The masthead city should follow the specific API-enabled reporter
-          // or sub-editor this bundle belongs to (their registered print
-          // place name / district / city -- editorialAuthorsFromNmsPayload
-          // above already resolved this the same way the byline does), not
-          // the portal's single publisher-wide default. Falls back to the
-          // portal's city when the bundle carries no resolvable place.
-          const reporterLocation = bundleAuthors[0]?.location?.trim();
-          if (reporterLocation) {
-            patch.city = reporterLocation;
-          }
+            cover_price?: string | number;
+            publication_start_year?: number | string | null;
+            last_volume_number?: number | string | null;
+          });
           const headerState = useEditorStore.getState().document.headerSystem;
           const profileId = headerState.activeHeaderSetId
             ? headerState.headerSets[headerState.activeHeaderSetId]?.publicationProfileId
             : null;
           if (profileId && Object.keys(patch).length > 0) {
             useEditorStore.getState().updatePublicationProfile(profileId, patch);
-            console.log("[NMS export bridge] applied cliffdemo3 publication profile", {
-              ...patch,
-              citySource: reporterLocation ? "nmsReporterPlace" : (portalProfile ? "portal" : "none"),
-            });
+            console.log("[NMS export bridge] applied cliffdemo3 portal publication profile", patch);
           }
           // Same portal header artwork the manual wizard applies (edition[0] or legacy fields).
-          if (portalProfile) {
-            const portalFull = portalProfile as {
-              city?: string;
-              cover_price?: string | number;
-              publication_start_year?: number | string | null;
-              last_volume_number?: number | string | null;
-              front_page_header_url?: string;
-              remaining_page_header_url?: string;
-              editions?: Array<{ front_header_url?: string; inside_header_url?: string }>;
-              theme_color?: string;
-            };
-            const selectedEdition = Array.isArray(portalFull.editions) ? portalFull.editions[0] : undefined;
-            const frontHeaderUrl = selectedEdition?.front_header_url || portalFull.front_page_header_url || "";
-            const insideHeaderUrl = selectedEdition?.inside_header_url || portalFull.remaining_page_header_url || "";
-            if (frontHeaderUrl || insideHeaderUrl) {
-              const [frontMaskColors, insideMaskColors] = await Promise.all([
-                frontHeaderUrl ? sampleImageColorsAt(frontHeaderUrl, getHeaderMaskSamplePoints("front")) : Promise.resolve(null),
-                insideHeaderUrl ? sampleImageColorsAt(insideHeaderUrl, getHeaderMaskSamplePoints("inside")) : Promise.resolve(null),
-              ]);
-              if (frontHeaderUrl) {
-                useEditorStore.getState().setHeaderBannerImage("front", frontHeaderUrl, frontMaskColors ?? undefined);
-              }
-              if (insideHeaderUrl) {
-                useEditorStore.getState().setHeaderBannerImage("inside", insideHeaderUrl, insideMaskColors ?? undefined);
-              }
-              console.log("[NMS export bridge] applied cliffdemo3 portal header artwork", {
-                hasFront: Boolean(frontHeaderUrl),
-                hasInside: Boolean(insideHeaderUrl),
-              });
+          const portalFull = portalProfile as {
+            city?: string;
+            cover_price?: string | number;
+            publication_start_year?: number | string | null;
+            last_volume_number?: number | string | null;
+            front_page_header_url?: string;
+            remaining_page_header_url?: string;
+            editions?: Array<{ front_header_url?: string; inside_header_url?: string }>;
+            theme_color?: string;
+          };
+          const selectedEdition = Array.isArray(portalFull.editions) ? portalFull.editions[0] : undefined;
+          const frontHeaderUrl = selectedEdition?.front_header_url || portalFull.front_page_header_url || "";
+          const insideHeaderUrl = selectedEdition?.inside_header_url || portalFull.remaining_page_header_url || "";
+          if (frontHeaderUrl || insideHeaderUrl) {
+            const [frontMaskColors, insideMaskColors] = await Promise.all([
+              frontHeaderUrl ? sampleImageColorsAt(frontHeaderUrl, getHeaderMaskSamplePoints("front")) : Promise.resolve(null),
+              insideHeaderUrl ? sampleImageColorsAt(insideHeaderUrl, getHeaderMaskSamplePoints("inside")) : Promise.resolve(null),
+            ]);
+            if (frontHeaderUrl) {
+              useEditorStore.getState().setHeaderBannerImage("front", frontHeaderUrl, frontMaskColors ?? undefined);
             }
-            if (portalFull.theme_color) {
-              useEditorStore.getState().setHeaderAccentColor(portalFull.theme_color);
+            if (insideHeaderUrl) {
+              useEditorStore.getState().setHeaderBannerImage("inside", insideHeaderUrl, insideMaskColors ?? undefined);
             }
+            console.log("[NMS export bridge] applied cliffdemo3 portal header artwork", {
+              hasFront: Boolean(frontHeaderUrl),
+              hasInside: Boolean(insideHeaderUrl),
+            });
+          }
+          if (portalFull.theme_color) {
+            useEditorStore.getState().setHeaderAccentColor(portalFull.theme_color);
           }
         }
 
@@ -566,11 +515,6 @@ export function NmsHeadlessExportBridge() {
           payload.pagemint_user_id || payload.pagemint_target_id || "",
         ).trim();
         const useDeterministicCliffDemo3Palette = isCliffDemo3PublisherIdentity(pageMintTarget);
-        const reporterNameAboveByline = Boolean(
-          useDeterministicCliffDemo3Palette &&
-          bylineFromNewspaperName &&
-          recipe?.importOptions.reporterNameAboveByline === true,
-        );
         const carriedPalette = resolveCliffDemo3CarriedPaletteFromPayload(pageMintTarget, {
           cliffdemo3ManualPalette: (payload as { cliffdemo3ManualPalette?: unknown }).cliffdemo3ManualPalette,
           manualBatchPalette: (payload as { manualBatchPalette?: unknown }).manualBatchPalette,
@@ -615,18 +559,15 @@ export function NmsHeadlessExportBridge() {
 
           useEditorStore.getState().setActivePage(page.id);
           const maxSubheads = recipe?.subheads.maxSubheadingsPerStory;
-          const mappedStories = (planned.articles ?? []).map((article, articleIndex) => {
-            const story = toNewswireStory(article, pageIndex * 100 + articleIndex, {
-              useNewspaperByline: reporterNameAboveByline,
-              reporterNameAboveByline,
-            });
+          const chunk = (planned.articles ?? []).map((article, articleIndex) => {
+            const story = toNewswireStory(article, pageIndex * 100 + articleIndex);
+            if (bylineFromNewspaperName) story.bylineName = "";
             if (typeof maxSubheads === "number" && maxSubheads >= 0 && Array.isArray(story.summary)) {
               story.summary = story.summary.slice(0, maxSubheads);
               if (maxSubheads === 0) story.subheadline = "";
             }
             return story;
           });
-          const chunk = prepareNmsEditorRailImportStories(mappedStories, planned.templateId);
           if (chunk.length === 0) {
             throw new Error(`Queued page ${planned.pageNumber} (${planned.templateName}) has no articles.`);
           }
@@ -701,9 +642,10 @@ export function NmsHeadlessExportBridge() {
             inlineColumnSubheadings,
             colouredHeadings,
           });
+          const importStories = prepareNmsEditorRailImportStories(chunk, planned.templateId);
           useEditorStore.getState().importNewswireStories(
             "NMS Bundle",
-            chunk,
+            importStories,
             {
               languageMode: opts?.languageMode ?? "hindi",
               bylineName,
@@ -726,9 +668,17 @@ export function NmsHeadlessExportBridge() {
           useEditorStore.setState((state) => ({
             stories: state.stories.map((story) => {
               const headlineBlob = JSON.stringify(story.articleData?.headline ?? "");
-              return /[\u0900-\u097F]/u.test(headlineBlob)
-                ? { ...story, contentLanguage: "hindi" as const }
-                : story;
+              const source = chunk.find((item) => item.headline === story.name);
+              return {
+                ...story,
+                ...(/[\u0900-\u097F]/u.test(headlineBlob) ? { contentLanguage: "hindi" as const } : {}),
+                articleData: {
+                  ...story.articleData,
+                  ...(source && bylineFromNewspaperName ? { author: bylineName } : {}),
+                  nmsReporterNameAboveByline: opts?.reporterNameAboveByline
+                    ? source?.nmsReporterNameAboveByline : undefined,
+                },
+              };
             }),
           }));
           namespaceActivePageStories(pageIndex);
@@ -736,7 +686,38 @@ export function NmsHeadlessExportBridge() {
           const snapStories = useEditorStore.getState().stories;
           if (snapPageId) {
             snapshotNmsPageStories(snapPageId, snapStories);
-            snapshotNmsPageImageSources(snapPageId, buildNmsPageImageSources(snapStories, chunk));
+            const imageSources = buildNmsPageImageSources(snapStories, chunk);
+            // Preflighting these is right: a photo that silently fails to
+            // decode would otherwise print as an empty box. But wire-fill
+            // photos come from third-party news sites that can be unreachable
+            // at any moment (DNS, TLS reset, rotated-away URL), and failing
+            // the whole edition over one of them means one unreachable host
+            // takes down the entire paper -- a story keeps its headline and
+            // body without its photo, so that trade is never worth making.
+            // Drop only the images that don't load, and record which ones so
+            // the reason is visible instead of silent.
+            const droppedImages: string[] = [];
+            await Promise.all(Object.entries(imageSources).map(async ([storyId, source]) => {
+              try {
+                const image = new Image();
+                image.src = source;
+                await Promise.race([
+                  image.decode(),
+                  wait(20000).then(() => { throw new Error("load timed out"); }),
+                ]);
+                if (!image.naturalWidth) throw new Error("decoded to zero width");
+              } catch (error) {
+                delete imageSources[storyId];
+                droppedImages.push(`${source} (${error instanceof Error ? error.message : String(error)})`);
+              }
+            }));
+            if (droppedImages.length > 0) {
+              console.warn(
+                `[NMS export bridge] page ${pageIndex + 1}: dropped ${droppedImages.length} unreadable image(s), page still printing`,
+                droppedImages,
+              );
+            }
+            snapshotNmsPageImageSources(snapPageId, imageSources);
           }
           useEditorStore.setState((state) => ({
             document: {

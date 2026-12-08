@@ -294,7 +294,7 @@ export const extractTextToSentenceEnd = ({
 /**
  * Determines the character offset of the last rendered character in the frame.
  */
-export const findCutoffIndexInFullText = (visibleLines: (string | { text: string })[], fullText: string): number => {
+export const findCutoffIndexInFullText = (visibleLines: (string | { text: string })[], fullText: string, matchSourcePrefix = false): number => {
   if (visibleLines.length === 0 || !fullText) {
     return -1;
   }
@@ -307,6 +307,28 @@ export const findCutoffIndexInFullText = (visibleLines: (string | { text: string
 
   if (!visibleWords) {
     return -1;
+  }
+
+  // Sandbox samples repeat paragraphs. Searching their last matching suffix
+  // mistakes text near the source's end for the opening copy actually shown.
+  // Follow source tokens in reading order, retaining original character offsets
+  // across paragraph breaks. Other page fitters keep their existing matching.
+  if (matchSourcePrefix) {
+    const sourceWords = Array.from(fullText.matchAll(/\S+/gu));
+    const words = visibleWords.split(/\s+/u);
+    // The compositor consumes a leading dateline (for example "New Delhi:")
+    // into its byline. Permit only that small opening prefix to be absent.
+    for (let start = 0; start < Math.min(8, sourceWords.length); start++) {
+      if (start > 0 && !/:$/u.test(sourceWords[start - 1][0])) continue;
+      let cutoff = -1;
+      let matches = true;
+      for (let index = 0; index < words.length; index++) {
+        const source = sourceWords[start + index];
+        if (!source || source[0] !== words[index]) { matches = false; break; }
+        cutoff = source.index! + source[0].length - 1;
+      }
+      if (matches && cutoff >= 0) return cutoff;
+    }
   }
 
   const exactMatch = fullText.lastIndexOf(visibleWords);

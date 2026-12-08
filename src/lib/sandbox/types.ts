@@ -1,0 +1,153 @@
+import type { ArticleBoxModel, ArticleCompositionSettings, StoryPriority, StoryTypographySettings } from "@/types/editor";
+import type { PageMaster, PageKind } from "@/types/page";
+
+/** Print coordinates are points. UI units and zoom are projections only. */
+export type AutoNumber = number | "auto";
+export type SandboxRole = "hero" | "lead" | "major" | "standard" | "secondary" | "brief" | "sidebar" | "information" | "feature" | "inset";
+export type LayoutStatus = "DRAFT" | "PRIVATE" | "SUBMITTED_FOR_APPROVAL" | "APPROVED_SELECTED_USERS" | "APPROVED_GLOBAL" | "REJECTED" | "ARCHIVED";
+export type LayoutVisibility = "OWNER_ONLY" | "SELECTED_USERS" | "GLOBAL";
+export type SandboxElementKind = "article" | "image" | "artwork" | "exclusion" | "rule" | "panel" | "text";
+export type SandboxArticle = {
+  /** Optional invisible story container. Its element ID is the persistent news-group ID. */
+  newsLink?: {version:1;role:"NEWS_LINK_GROUP";moveTogether?:boolean};
+  border?: boolean;
+  regions?: import("./regions").ArticleRegions;
+  role: SandboxRole;
+  columns: number;
+  gutter: AutoNumber;
+  padding: AutoNumber;
+  endSpace: AutoNumber;
+  headline: boolean;
+  subheadline: boolean;
+  byline: boolean;
+  caption: boolean;
+  headlineMaxLines: number;
+  imagePreference: "required" | "preferred" | "optional" | "none";
+  category: string;
+  readingOrder: number;
+  parentArticleId?: string;
+  insetMode?: "cutIn" | "stack";
+  insetClearance: AutoNumber;
+  typography: Partial<StoryTypographySettings>;
+  appearance?: { backgroundColor?: string; headlineColor?: string; headlineBackgroundColor?: string; subheadlineBackgroundColor?: string; bodyBackgroundColor?: string; bylineFontSize?: number; captionFontSize?: number; bodyAlignment?: "justify" | "left" | "center" | "right" };
+};
+export type SandboxImage = {
+  ownerArticleId: string;
+  purpose: "story" | "portrait";
+  wrap: "newspaper" | "above-below" | "rectangular" | "none";
+  clearance: { top: AutoNumber; right: AutoNumber; bottom: AutoNumber; left: AutoNumber };
+  caption: boolean;
+  captionGap: AutoNumber;
+  textOverlays?: import("./photoText").PhotoTextOverlay[];
+};
+export type SandboxElement = {
+  id: string;
+  kind: SandboxElementKind;
+  name: string;
+  bounds: ArticleBoxModel;
+  zIndex: number;
+  locked: boolean;
+  sizeLocked: boolean;
+  hidden: boolean;
+  groupId?: string;
+  divisionLines?: import("./divisionLines").DivisionLines;
+  semantic?: import("./semanticChildren").SemanticChild;
+  shape?: import("./shapeGeometry").SandboxShape;
+  style: { fill: string; border: string; borderWidth: number; radius: number; gradient?: string };
+  text?: { copy: string; region: import("./regions").SemanticRegion; news?: import("./textBoxModel").TextBoxNews };
+  article?: SandboxArticle;
+  image?: SandboxImage;
+  ownerArticleId?: string;
+  assetId?: string;
+};
+export type SandboxDocument = {
+  generatedOrigin?: import("./generatedPage").GeneratedPageOrigin;
+  generatedHeader?: import("./generatedPage").GeneratedHeaderSnapshot;
+  /** Editorial state is stripped from reusable layout saves and exports. */
+  editorial?: import("./pageState").SandboxPageSession;
+  kind: "LAYOUT_DRAFT";
+  schemaVersion: 1;
+  id: string;
+  name: string;
+  description: string;
+  category: string;
+  pageKind: PageKind;
+  pageMaster: PageMaster;
+  header?: import("./publisherHeader").SandboxPublisherHeader;
+  headerArtwork?: {key: string; dataUrl: string};
+  headerMode: "existing" | "reserved";
+  elements: SandboxElement[];
+  guides: { id: string; axis: "x" | "y"; position: number }[];
+  assets: Record<string, { id: string; name: string; mimeType: "image/png" | "image/jpeg"; dataUrl: string }>;
+  createdAt: string;
+  updatedAt: string;
+};
+export type ValidationIssue = { severity: "error" | "warning"; code: string; elementId?: string; message: string };
+export type ValidationReport = { valid: boolean; issues: ValidationIssue[] };
+/** Inputs to composeArticleBox, not a second compositor. Local coordinates. */
+export type SandboxCompositionInput = {
+  version: 1;
+  layoutId: string;
+  layoutVersionId?: string;
+  layoutVersionNumber?: number;
+  slotId: string;
+  zIndex?: number;
+  headerMode?: "existing" | "reserved";
+  padding: number;
+  useHousePadding?: boolean;
+  gutter: number;
+  imageBounds?: ArticleBoxModel;
+  artworkBounds?: ArticleBoxModel[];
+  articleBorder?: {color:string;width:number;radius?:number};
+  semanticFrame?: import("./semanticChildren").SemanticFrameSpec;
+  semanticPass?: boolean;
+  newsLinkBounds?: ArticleBoxModel;
+  summaryText?: string;sourceStoryId?:string;
+  imageShape?: import("./shapeGeometry").SandboxShape;
+  imageFlowBands?: boolean;
+  continuousBodyFlow?: boolean;
+  preserveBodyTypography?: boolean;
+  imageBorder?: {color:string;width:number};
+  bodyBounds?: ArticleBoxModel;
+  bodyTextStyle?: import("@/types/editor").ArticleTextStyle;
+  imageClearance?: { top: number; right: number; bottom: number; left: number };
+  wrap?: SandboxImage["wrap"];
+  captionGap?: number;
+  captionEnabled?: boolean;
+  bylineFontSize?: number;
+  bylineMetadata?: {author:string;location:string;agency:string};
+  captionFontSize?: number;
+};
+export type RuntimeSlot = ArticleBoxModel & {
+  /** Free vertical space until the page/owner or next unrelated frame. */
+  semanticHeightLimit?: number;
+  id: string;
+  storyNumber: number;
+  priority: StoryPriority;
+  columnStart: number;
+  columnSpan: number;
+  insetParentStoryNumber?: number;
+  article: SandboxArticle;
+  estimatedCapacityWords: number;
+  recommendedApiTier: 250 | 500 | 1000;
+  settings: Partial<ArticleCompositionSettings> & { sandbox: SandboxCompositionInput };
+};
+export type RuntimeLayout = {
+  kind: "PAGEMINT_CUSTOM_LAYOUT";
+  schemaVersion: 1;
+  sourceLayoutId: string;
+  sourceVersionId?: string;
+  sourceVersionNumber?: number;
+  name: string;
+  pageKind: PageKind;
+  pageMaster: PageMaster;
+  slots: RuntimeSlot[];
+  decorations: SandboxElement[];
+  assets: SandboxDocument["assets"];
+};
+export type LayoutVersion = {
+  id: string; layoutId: string; ownerUserId: string; creator: string; version: number;
+  status: LayoutStatus; visibility: LayoutVisibility; allowedUserIds: string[];
+  document: SandboxDocument; compiled: RuntimeLayout | null; validation: ValidationReport;
+  createdAt: string; updatedAt: string; approvedBy?: string; approvedAt?: string; reviewNotes?: string;
+};

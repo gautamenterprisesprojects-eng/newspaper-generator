@@ -202,15 +202,26 @@ const getNormalGap = (style: ArticleTextStyle) =>
     }) + (style.wordSpacing ?? 0),
   );
 
+// Sandbox reflow opts in for the duration of one synchronous native call.
+// A fresh paragraph memo cannot outlive a font/size change or affect Wizard work.
+let sandboxMemoDepth = 0;
+type ParagraphMemo = { measurements: Map<string, {wordWidths:number[];naturalWidth:number}>; qualities: Map<string,ReturnType<typeof computeLineQuality>> };
+let paragraphMemo: ParagraphMemo | null = null;
+export function withSandboxLineMemo<T>(compose:()=>T):T {
+  sandboxMemoDepth++;
+  try { return compose(); } finally { sandboxMemoDepth--; }
+}
 const measureWords = (words: string[], style: ArticleTextStyle, normalGap: number) => {
+  const key=paragraphMemo?words.join(" "):undefined;
+  const hit=key===undefined?undefined:paragraphMemo?.measurements.get(key);
+  if(hit)return hit;
   const wordWidths = words.map((word) => measureWord(word, style));
   const naturalWidth =
     wordWidths.reduce((sum, width) => sum + width, 0) + normalGap * Math.max(0, words.length - 1);
 
-  return {
-    wordWidths,
-    naturalWidth,
-  };
+  const result={wordWidths,naturalWidth};
+  if(key!==undefined&&paragraphMemo&&paragraphMemo.measurements.size<4096)paragraphMemo.measurements.set(key,result);
+  return result;
 };
 
 const MINIMUM_VISIBLE_SPACE_RATIO = 1.0;
@@ -229,12 +240,12 @@ export const isAggressiveJustificationProhibited = (text: string, words: string[
 };
 
 const shouldJustifyLine = (
-  line: NewspaperCompositionLineInput,
+  line: NewspaperCompositionLineInput | undefined,
   index: number,
   lineCount: number,
   justifyMode: EditorialJustifyMode,
 ) => {
-  if (!line.justify) {
+  if (!line?.justify) {
     return false;
   }
   const words = line.text.trim().split(/\s+/u).filter(Boolean);
@@ -244,7 +255,7 @@ const shouldJustifyLine = (
   return justifyMode === "justify-all-lines" || index < lineCount - 1;
 };
 
-const getLineQuality = ({
+const computeLineQuality = ({
   words,
   width,
   style,
@@ -334,6 +345,18 @@ const getLineQuality = ({
   };
 };
 
+// Width, justification and final-line status are the only varying scoring
+// inputs within one native paragraph invocation. Keep exact widths and words.
+const getLineQuality = (input:Parameters<typeof computeLineQuality>[0]) => {
+  if(!paragraphMemo)return computeLineQuality(input);
+  const key=`${input.width}|${input.normalGap}|${input.targetMinFill}|${input.maxExpansionRatio}|${input.justify?1:0}${input.isFinalLine?1:0}|${input.words.join(" ")}`;
+  const hit=paragraphMemo.qualities.get(key);
+  if(hit)return hit;
+  const value=computeLineQuality(input);
+  if(paragraphMemo.qualities.size<4096)paragraphMemo.qualities.set(key,value);
+  return value;
+};
+
 const canFitLine = (
   words: string[],
   width: number,
@@ -394,7 +417,9 @@ const expandBoundaryCandidates = ({
     const nextLine = seed.lineWords[boundaryIndex + 1] ?? [];
 
     if (nextLine.length > moveCount) {
-      const variant = cloneLineWords(seed.lineWords);
+      const variant = paragraphMemo
+        ? seed.lineWords.map((words,index)=>index===boundaryIndex||index===boundaryIndex+1?[...words]:words)
+        : cloneLineWords(seed.lineWords);
 
       variant[boundaryIndex].push(...variant[boundaryIndex + 1].slice(0, moveCount));
       variant[boundaryIndex + 1] = variant[boundaryIndex + 1].slice(moveCount);
@@ -414,7 +439,9 @@ const expandBoundaryCandidates = ({
     const currentLine = seed.lineWords[boundaryIndex] ?? [];
 
     if (currentLine.length > moveCount + 2) {
-      const variant = cloneLineWords(seed.lineWords);
+      const variant = paragraphMemo
+        ? seed.lineWords.map((words,index)=>index===boundaryIndex||index===boundaryIndex+1?[...words]:words)
+        : cloneLineWords(seed.lineWords);
       const moved = variant[boundaryIndex].splice(-moveCount);
 
       variant[boundaryIndex + 1].unshift(...moved);
@@ -1263,7 +1290,7 @@ const calculateDiagnostics = (
   };
 };
 
-export const composeNewspaperBodyLines = ({
+const composeNativeNewspaperBodyLines = ({
   lines,
   style,
   justifyMode,
@@ -1327,6 +1354,13 @@ export const composeNewspaperBodyLines = ({
       performanceNow() - startedAt,
     ),
   };
+};
+
+export const composeNewspaperBodyLines = (input:NewspaperCompositionInput):NewspaperCompositionResult => {
+  if(!sandboxMemoDepth)return composeNativeNewspaperBodyLines(input);
+  const previous=paragraphMemo;
+  paragraphMemo={measurements:new Map(),qualities:new Map()};
+  try { return composeNativeNewspaperBodyLines(input); } finally { paragraphMemo=previous; }
 };
 
 export const NewspaperCompositionEngine = {

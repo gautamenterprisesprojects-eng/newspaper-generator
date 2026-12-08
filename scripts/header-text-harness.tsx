@@ -1,0 +1,16 @@
+import React from 'react';
+import {createRoot} from 'react-dom/client';
+import SandboxWorkbench from '../src/components/sandbox/SandboxWorkbench';
+import {composeEditorialPage} from '../src/lib/sandbox/pageComposition';
+import {compileLayout} from '../src/lib/sandbox/compiler';
+import {exportEditorialPdf} from '../src/lib/sandbox/pagePdf';
+import {waitForSandboxFonts} from '../src/lib/sandbox/fonts';
+import {composeSandboxText} from '../src/lib/sandbox/textBox';
+import {createElement,createSandboxDocument,contentBounds} from '../src/lib/sandbox/model';
+import {ensurePageSession} from '../src/lib/sandbox/pageState';
+import {publisherHeaderFromProfile,setSandboxHeader,sandboxHeaderKey} from '../src/lib/sandbox/publisherHeader';
+import {sandboxHeaderArtwork,withPortableSandboxHeaders} from '../src/lib/sandbox/headerArtwork';
+import {createPageDraft,parsePageDraft} from '../src/lib/sandbox/pageDraft';
+import '../src/app/globals.css';
+const root=createRoot(document.getElementById('root')!);
+Object.assign(window,{HeaderTests:{composeEditorialPage,compileLayout,exportEditorialPdf,waitForSandboxFonts,composeSandboxText,createElement,createSandboxDocument,contentBounds,ensurePageSession,publisherHeaderFromProfile,setSandboxHeader,sandboxHeaderKey,sandboxHeaderArtwork,withPortableSandboxHeaders,createPageDraft,parsePageDraft,show(document:Parameters<typeof composeEditorialPage>[0]){root.render(<SandboxWorkbench key={document.id} initialDocument={document} onClose={()=>{}} onSaved={()=>{}}/>);}}});

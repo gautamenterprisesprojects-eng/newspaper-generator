@@ -16,6 +16,23 @@ export type IssueArticleExclusions = {
   sourceUrls: Set<string>;
 };
 
+/**
+ * One ledger row as the portal stores it. The flat id/headline/url sets above
+ * are enough to exclude an article; this keeps the page it belongs to, which
+ * is what lets the skybox teasers tell "page 3 already ran" from "page 3 is
+ * still to come" (see skyboxTeaserPlan.ts).
+ */
+export type IssueArticleRecord = {
+  pageNumber: number;
+  pageLabel: string;
+  articleId: string;
+  category: string;
+  headline: string;
+  normalizedHeadline: string;
+  sourceUrl: string;
+  normalizedSourceUrl: string;
+};
+
 const emptyExclusions = (): IssueArticleExclusions => ({
   articleIds: new Set(),
   normalizedHeadlines: new Set(),
@@ -124,6 +141,50 @@ export const loadIssueArticleExclusions = async (
 ): Promise<IssueArticleExclusions> => {
   if (!session) return emptyExclusions();
   return loadIssueArticleExclusionsInternal(session, session.pageNumber);
+};
+
+/**
+ * The same ledger read, kept as rows instead of flattened into exclusion sets.
+ * Always asks for the whole issue (exclude_page_number=0) because the caller
+ * needs to see the target page's own rows, which every page-scoped read
+ * deliberately hides.
+ */
+export const loadIssueArticleRecords = async (
+  session: Pick<PortalIssueArticleSession, "apiBase" | "authToken" | "publisherId" | "issueNumber" | "publicationDate"> | null,
+): Promise<IssueArticleRecord[]> => {
+  if (!session) return [];
+  try {
+    const params = new URLSearchParams({
+      issue_number_ank: session.issueNumber,
+      publication_date: session.publicationDate,
+      exclude_page_number: "0",
+    });
+    const response = await fetch(
+      `${session.apiBase}/publisher/issue-used-articles/${session.publisherId}?${params.toString()}`,
+      { headers: { Authorization: `Bearer ${session.authToken}` }, cache: "no-store" },
+    );
+    const payload = (await response.json().catch(() => null)) as {
+      articles?: Array<Record<string, unknown>>;
+    } | null;
+    if (!response.ok || !Array.isArray(payload?.articles)) return [];
+
+    return payload.articles.map((row) => {
+      const headline = String(row.headline ?? "");
+      const sourceUrl = String(row.source_url ?? "");
+      return {
+        pageNumber: Number(row.page_number ?? 0),
+        pageLabel: String(row.page_label ?? ""),
+        articleId: String(row.article_id ?? ""),
+        category: String(row.category ?? ""),
+        headline,
+        normalizedHeadline: String(row.normalized_headline ?? "") || normalizeIssueArticleHeadline(headline),
+        sourceUrl,
+        normalizedSourceUrl: String(row.normalized_source_url ?? "") || normalizeIssueArticleSourceUrl(sourceUrl),
+      };
+    });
+  } catch {
+    return [];
+  }
 };
 
 export const isIssueArticleExcluded = (

@@ -26,7 +26,7 @@ type HeadlineCandidate = {
   selectionReason: string;
 };
 
-const DEFAULT_HEADLINE_FONT = getNewspaperFontStack("serif");
+const DEFAULT_HEADLINE_FONT = getNewspaperFontStack("sans");
 const MIN_ALLOWED_FINAL_LINE_RATIO = 0.35;
 const MIN_FINAL_LINE_RATIO = 0.66;
 const VERY_SHORT_FINAL_LINE_RATIO = 0.5;

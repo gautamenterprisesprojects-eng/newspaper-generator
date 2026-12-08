@@ -1,0 +1,8 @@
+.panel { position: fixed; z-index: 46; top: 76px; right: 20px; bottom: 20px; width: 370px; display: flex; flex-direction: column; background: #fffdf8; color: #1b2635; border: 1px solid #c6cbd2; border-radius: 10px; box-shadow: 0 12px 45px #0003; }
+.header { display: flex; align-items: center; justify-content: space-between; padding: 12px 14px; border-bottom: 1px solid #d4d9df; }
+.header button { border: 1px solid #c6cbd2; border-radius: 5px; background: white; color: #223047; padding: 5px 10px; }
+.picker { display: flex; align-items: center; gap: 8px; padding: 10px 14px; border-bottom: 1px solid #d4d9df; font-size: 12px; }
+.picker select { min-width: 0; flex: 1; padding: 6px; background: white; color: #223047; border: 1px solid #c6cbd2; border-radius: 4px; }
+.content { flex: 1; min-height: 0; overflow: auto; overscroll-behavior: contain; }
+.content :global(.article-inspector) { position: static; display: block; width: auto; max-width: none; min-width: 0; height: auto; max-height: none; margin: 0; border: 0; box-shadow: none; overflow: visible; }
+@media (max-width: 860px) { .panel { top: auto; left: 8px; right: 8px; bottom: 8px; width: auto; max-height: 72dvh; } }

@@ -36,6 +36,24 @@
  */
 
 import type { TemplateDefinition, TemplateId } from "./TemplateTypes";
+import { CLIFF_DUAL_SECTION_TEMPLATE } from "./CliffDualSection";
+import { SWADESH_PLAIN_NINE_TEMPLATE } from "./SwadeshPlainNine";
+import { BHOPAL_PAGE2_TEMPLATE } from "@/engines/BhopalPage2/BhopalPage2Geometry";
+import { SWADESH_PAGE3_TEMPLATE } from "@/engines/SwadeshPage3/SwadeshPage3Geometry";
+import { SWADESH_PAGE5_TEMPLATE } from "@/engines/SwadeshPage5/SwadeshPage5Geometry";
+import { SWADESH_PAGE6_TEMPLATE } from "@/engines/SwadeshPage6/SwadeshPage6Geometry";
+import { SWADESH_PAGE1_TEMPLATE } from "@/engines/SwadeshPage1/SwadeshPage1Geometry";
+import { SHABD_PAGE2_TEMPLATE } from "@/engines/ShabdPage2/ShabdPage2Geometry";
+import { SHABD_PAGE3_TEMPLATE } from "@/engines/ShabdPage3/ShabdPage3Geometry";
+import { SHABD_PAGE4_TEMPLATE } from "@/engines/ShabdPage4/ShabdPage4Geometry";
+import { SHABD_PAGE5_TEMPLATE } from "@/engines/ShabdPage5/ShabdPage5Geometry";
+import { SHABD_PAGE6_TEMPLATE } from "@/engines/ShabdPage6/ShabdPage6Geometry";
+import { SHABD_PAGE7_TEMPLATE } from "@/engines/ShabdPage7/ShabdPage7Geometry";
+import { SHABD_PAGE8_TEMPLATE } from "@/engines/ShabdPage8/ShabdPage8Geometry";
+import { SHABD_PAGE1_TEMPLATE } from "@/engines/ShabdPage1/ShabdPage1Geometry";
+import { SWADESH_PAGE8_TEMPLATE } from "@/engines/SwadeshPage8/SwadeshPage8Geometry";
+import { SWADESH_PAGE7_TEMPLATE } from "@/engines/SwadeshPage7/SwadeshPage7Geometry";
+import { SWADESH_PAGE4_TEMPLATE } from "@/engines/SwadeshPage4/SwadeshPage4Geometry";
 import {
   EDITORIAL_COLUMN_COUNT,
   EDITORIAL_MIDDLE_BAND_TOP_FRACTION,
@@ -1390,24 +1408,26 @@ const CLIFF_FRONT_SPLIT_VERTICAL_8A: TemplateDefinition = {
 const CLIFF_FRONT_SKYBOX_10A: TemplateDefinition = {
   id: "CliffFrontSkybox10A",
   name: "Skybox Teasers",
-  storyCount: 10,
+  storyCount: 11,
+  columnCount: 8,
   rowRhythm: [
-    { row: 1, baseRatio: 0.1, receivesRemainingSpace: false, minimumHeight: 80 },
-    { row: 2, baseRatio: 0.38, receivesRemainingSpace: false, minimumHeight: 240 },
-    { row: 3, baseRatio: 0.22, receivesRemainingSpace: false, minimumHeight: 160 },
-    { row: 4, baseRatio: 0.3, receivesRemainingSpace: true, minimumHeight: 200 },
+    { row: 1, baseRatio: 0.06, receivesRemainingSpace: false, minimumHeight: 48 },
+    { row: 2, baseRatio: 0.4, receivesRemainingSpace: false, minimumHeight: 250 },
+    { row: 3, baseRatio: 0.23, receivesRemainingSpace: false, minimumHeight: 168 },
+    { row: 4, baseRatio: 0.31, receivesRemainingSpace: true, minimumHeight: 207 },
   ],
   slots: [
     { storyNumber: 1, row: 1, columnStart: 1, columnSpan: 2, priority: "brief" },
     { storyNumber: 2, row: 1, columnStart: 3, columnSpan: 2, priority: "brief" },
     { storyNumber: 3, row: 1, columnStart: 5, columnSpan: 2, priority: "brief" },
-    { storyNumber: 4, row: 2, columnStart: 1, columnSpan: 1, priority: "brief" },
-    { storyNumber: 5, row: 2, columnStart: 2, columnSpan: 3, priority: "lead" },
-    { storyNumber: 6, row: 2, columnStart: 5, columnSpan: 2, priority: "major" },
-    { storyNumber: 7, row: 3, columnStart: 1, columnSpan: 3, priority: "major" },
-    { storyNumber: 8, row: 3, columnStart: 4, columnSpan: 3, priority: "major" },
-    { storyNumber: 9, row: 4, columnStart: 1, columnSpan: 3, priority: "secondary" },
-    { storyNumber: 10, row: 4, columnStart: 4, columnSpan: 3, priority: "major" },
+    { storyNumber: 4, row: 1, columnStart: 7, columnSpan: 2, priority: "brief" },
+    { storyNumber: 5, row: 2, columnStart: 1, columnSpan: 1, priority: "brief" },
+    { storyNumber: 6, row: 2, columnStart: 2, columnSpan: 4, priority: "lead" },
+    { storyNumber: 7, row: 2, columnStart: 6, columnSpan: 3, priority: "major" },
+    { storyNumber: 8, row: 3, columnStart: 1, columnSpan: 4, priority: "major" },
+    { storyNumber: 9, row: 3, columnStart: 5, columnSpan: 4, priority: "major" },
+    { storyNumber: 10, row: 4, columnStart: 1, columnSpan: 4, priority: "secondary" },
+    { storyNumber: 11, row: 4, columnStart: 5, columnSpan: 4, priority: "major" },
   ],
 };
 
@@ -2577,6 +2597,11 @@ const AKHAND_VICHAR_MANTHAN_6A: TemplateDefinition = {
  *     around it
  * ──────────────────────────────────────────────────────────────────────────── */
 
+// Move these cut-ins into the body while preserving their original 49.2% height.
+const CUT_IN_BODY_TOP_FRACTION = 0.47;
+const CUT_IN_BODY_BOTTOM_TRIM_FRACTION =
+  1 - ((1 - 0.18) * (1 - 0.4)) / (1 - CUT_IN_BODY_TOP_FRACTION);
+
 /**
  * Lead and a right package over a full-width second deck, with a cut-in in
  * each. The cut-in in the lead is a single column, the one in the deck two —
@@ -2602,11 +2627,11 @@ const CLIFF_FRONT_SPLIT_HERO_8A: TemplateDefinition = {
       priority: "secondary",
       insetInto: {
         parentStoryNumber: 1,
-        topFraction: 0.3,
+        topFraction: CUT_IN_BODY_TOP_FRACTION,
         mode: "cutIn",
         tint: NEWSPRINT_TINTS.warmCream,
       },
-      bottomTrimFraction: 0.42,
+      bottomTrimFraction: CUT_IN_BODY_BOTTOM_TRIM_FRACTION,
     },
     { storyNumber: 4, row: 2, columnStart: 1, columnSpan: 6, priority: "major" },
     {
@@ -2617,11 +2642,11 @@ const CLIFF_FRONT_SPLIT_HERO_8A: TemplateDefinition = {
       priority: "brief",
       insetInto: {
         parentStoryNumber: 4,
-        topFraction: 0.22,
+        topFraction: CUT_IN_BODY_TOP_FRACTION,
         mode: "cutIn",
         tint: NEWSPRINT_TINTS.paleGreen,
       },
-      bottomTrimFraction: 0.4,
+      bottomTrimFraction: CUT_IN_BODY_BOTTOM_TRIM_FRACTION,
     },
     { storyNumber: 6, row: 3, columnStart: 1, columnSpan: 2, priority: "secondary" },
     { storyNumber: 7, row: 3, columnStart: 3, columnSpan: 2, priority: "secondary" },
@@ -2631,12 +2656,12 @@ const CLIFF_FRONT_SPLIT_HERO_8A: TemplateDefinition = {
 
 /**
  * A narrow standing column on the left with the lead beside it, then a second
- * deck split 4 │ 2. Both decks carry a cut-in, two columns up top and one below.
+ * deck split 4 | 2. Only the top deck carries a two-column cut-in.
  */
 const CLIFF_FRONT_PILLAR_8A: TemplateDefinition = {
   id: "CliffFrontPillar8A",
   name: "Pillar",
-  storyCount: 8,
+  storyCount: 7,
   rowRhythm: [
     { row: 1, baseRatio: 0.4, receivesRemainingSpace: false, minimumHeight: 180 },
     { row: 2, baseRatio: 0.36, receivesRemainingSpace: false, minimumHeight: 160 },
@@ -2653,30 +2678,16 @@ const CLIFF_FRONT_PILLAR_8A: TemplateDefinition = {
       priority: "secondary",
       insetInto: {
         parentStoryNumber: 2,
-        topFraction: 0.28,
+        topFraction: 0.32,
         mode: "cutIn",
         tint: NEWSPRINT_TINTS.rose,
       },
-      bottomTrimFraction: 0.42,
+      bottomTrimFraction: 0.48,
     },
     { storyNumber: 4, row: 2, columnStart: 1, columnSpan: 4, priority: "major" },
     { storyNumber: 5, row: 2, columnStart: 5, columnSpan: 2, priority: "major" },
-    {
-      storyNumber: 6,
-      row: 2,
-      columnStart: 4,
-      columnSpan: 1,
-      priority: "brief",
-      insetInto: {
-        parentStoryNumber: 4,
-        topFraction: 0.24,
-        mode: "cutIn",
-        tint: NEWSPRINT_TINTS.greyLilac,
-      },
-      bottomTrimFraction: 0.4,
-    },
-    { storyNumber: 7, row: 3, columnStart: 1, columnSpan: 3, priority: "secondary" },
-    { storyNumber: 8, row: 3, columnStart: 4, columnSpan: 3, priority: "secondary" },
+    { storyNumber: 6, row: 3, columnStart: 1, columnSpan: 3, priority: "secondary" },
+    { storyNumber: 7, row: 3, columnStart: 4, columnSpan: 3, priority: "secondary" },
   ],
 };
 
@@ -2703,11 +2714,11 @@ const CLIFF_FRONT_TRIPLE_DECK_8A: TemplateDefinition = {
       priority: "secondary",
       insetInto: {
         parentStoryNumber: 1,
-        topFraction: 0.26,
+        topFraction: CUT_IN_BODY_TOP_FRACTION,
         mode: "cutIn",
         tint: NEWSPRINT_TINTS.paleBlue,
       },
-      bottomTrimFraction: 0.4,
+      bottomTrimFraction: CUT_IN_BODY_BOTTOM_TRIM_FRACTION,
     },
     { storyNumber: 3, row: 2, columnStart: 1, columnSpan: 4, priority: "major" },
     { storyNumber: 4, row: 2, columnStart: 5, columnSpan: 2, priority: "major" },
@@ -2719,11 +2730,11 @@ const CLIFF_FRONT_TRIPLE_DECK_8A: TemplateDefinition = {
       priority: "brief",
       insetInto: {
         parentStoryNumber: 3,
-        topFraction: 0.24,
+        topFraction: CUT_IN_BODY_TOP_FRACTION,
         mode: "cutIn",
         tint: NEWSPRINT_TINTS.warmCream,
       },
-      bottomTrimFraction: 0.42,
+      bottomTrimFraction: CUT_IN_BODY_BOTTOM_TRIM_FRACTION,
     },
     { storyNumber: 6, row: 3, columnStart: 1, columnSpan: 4, priority: "major" },
     { storyNumber: 7, row: 3, columnStart: 5, columnSpan: 2, priority: "secondary" },
@@ -2735,11 +2746,11 @@ const CLIFF_FRONT_TRIPLE_DECK_8A: TemplateDefinition = {
       priority: "brief",
       insetInto: {
         parentStoryNumber: 6,
-        topFraction: 0.22,
+        topFraction: CUT_IN_BODY_TOP_FRACTION,
         mode: "cutIn",
         tint: NEWSPRINT_TINTS.paleGreen,
       },
-      bottomTrimFraction: 0.42,
+      bottomTrimFraction: CUT_IN_BODY_BOTTOM_TRIM_FRACTION,
     },
   ],
 };
@@ -2747,7 +2758,7 @@ const CLIFF_FRONT_TRIPLE_DECK_8A: TemplateDefinition = {
 /**
  * Three equal openers over a five-column lead that carries two cut-ins at once —
  * the case the mechanism was generalised for. One is two columns, one a single,
- * and they sit at different depths so the lead's copy threads between them.
+ * and they sit below the headline on opposite sides of the lead.
  */
 const CLIFF_FRONT_DOUBLE_INSET_9A: TemplateDefinition = {
   id: "CliffFrontDoubleInset9A",
@@ -2772,11 +2783,11 @@ const CLIFF_FRONT_DOUBLE_INSET_9A: TemplateDefinition = {
       priority: "secondary",
       insetInto: {
         parentStoryNumber: 4,
-        topFraction: 0.16,
+        topFraction: CUT_IN_BODY_TOP_FRACTION,
         mode: "cutIn",
         tint: NEWSPRINT_TINTS.rose,
       },
-      bottomTrimFraction: 0.62,
+      bottomTrimFraction: CUT_IN_BODY_BOTTOM_TRIM_FRACTION,
     },
     {
       storyNumber: 7,
@@ -2786,11 +2797,11 @@ const CLIFF_FRONT_DOUBLE_INSET_9A: TemplateDefinition = {
       priority: "brief",
       insetInto: {
         parentStoryNumber: 4,
-        topFraction: 0.58,
+        topFraction: CUT_IN_BODY_TOP_FRACTION,
         mode: "cutIn",
         tint: NEWSPRINT_TINTS.greyLilac,
       },
-      bottomTrimFraction: 0.14,
+      bottomTrimFraction: CUT_IN_BODY_BOTTOM_TRIM_FRACTION,
     },
     { storyNumber: 8, row: 3, columnStart: 1, columnSpan: 3, priority: "secondary" },
     { storyNumber: 9, row: 3, columnStart: 4, columnSpan: 3, priority: "secondary" },
@@ -2798,6 +2809,24 @@ const CLIFF_FRONT_DOUBLE_INSET_9A: TemplateDefinition = {
 };
 
 export const TEMPLATE_REGISTRY: Record<TemplateId, TemplateDefinition> = {
+  CliffInsideDualSection6A: CLIFF_DUAL_SECTION_TEMPLATE,
+  SwadeshPlainNineA: SWADESH_PLAIN_NINE_TEMPLATE,
+  BhopalCityPage2: BHOPAL_PAGE2_TEMPLATE,
+  SwadeshJyotiPage3: SWADESH_PAGE3_TEMPLATE,
+  SwadeshJyotiPage5: SWADESH_PAGE5_TEMPLATE,
+  SwadeshJyotiPage6: SWADESH_PAGE6_TEMPLATE,
+  SwadeshJyotiPage1: SWADESH_PAGE1_TEMPLATE,
+  ShabdTodayPage2: SHABD_PAGE2_TEMPLATE,
+  ShabdTodayPage3: SHABD_PAGE3_TEMPLATE,
+  ShabdTodayPage4: SHABD_PAGE4_TEMPLATE,
+  ShabdTodayPage5: SHABD_PAGE5_TEMPLATE,
+  ShabdTodayPage6: SHABD_PAGE6_TEMPLATE,
+  ShabdTodayPage7: SHABD_PAGE7_TEMPLATE,
+  ShabdTodayPage8: SHABD_PAGE8_TEMPLATE,
+  ShabdTodayPage1: SHABD_PAGE1_TEMPLATE,
+  SwadeshJyotiPage8: SWADESH_PAGE8_TEMPLATE,
+  SwadeshJyotiPage7: SWADESH_PAGE7_TEMPLATE,
+  SwadeshJyotiPage4: SWADESH_PAGE4_TEMPLATE,
   // Original (locked)
   FrontPage5A: FRONT_PAGE_5A,
   // New Indian newspaper layouts
@@ -2895,6 +2924,7 @@ export const TEMPLATE_REGISTRY: Record<TemplateId, TemplateDefinition> = {
  * registry belongs to the inside-page catalogue.
  */
 export const FRONT_PAGE_TEMPLATE_IDS: TemplateId[] = [
+  "ShabdTodayPage1",
   "CliffFrontEightColumn8A",
   "CliffFrontEightColumn8B",
   "CliffFrontEightColumn7C",
@@ -2918,6 +2948,7 @@ export const FRONT_PAGE_TEMPLATE_IDS: TemplateId[] = [
   "CliffFrontSkybox10A",
   "CliffFrontPyramid9A",
   "CliffFrontHeroPhoto7A",
+  "SwadeshJyotiPage1",
 ];
 
 export const isFrontPageTemplate = (templateId: TemplateId) =>

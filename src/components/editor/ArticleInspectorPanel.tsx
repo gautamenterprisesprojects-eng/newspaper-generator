@@ -1,5 +1,9 @@
 "use client";
 
+import { FontSizeControl } from "./FontSizeControl";
+import { HeadlineFontFamilyControl } from "./HeadlineFontFamilyControl";
+import { ReferenceLayoutControls } from "./ReferenceLayoutControls";
+import { getReferenceMainContent, getReferenceObjectBlock, getReferenceTextEdit, isReferenceTextObject, withReferenceObject, withReferenceHorizontalScale, getReferenceTextContent, referenceImageParts, referenceTextBlocks, referenceTextIndex, withReferenceText } from "@/engines/ReferenceEditing/ReferenceEditingModel";
 import {
   AlignCenter,
   AlignJustify,
@@ -43,6 +47,7 @@ import type {
   ArticleCompositionMetrics,
   ArticleCompositionSettings,
   ArticleData,
+  ArticleLayout,
   CaptionPosition,
   EditorPerformanceDiagnostics,
   EditorObjectType,
@@ -91,6 +96,13 @@ import {
 } from "@/engines/ObjectParagraphStyles/ObjectParagraphStyleEngine";
 import type { FontManagerState } from "@/engines/FontManager/FontManagerTypes";
 import { FontDiagnosticsPanel } from "./FontDiagnosticsPanel";
+import { SwadeshPage3CopyEditor } from "./SwadeshPage3CopyEditor";
+import { SwadeshPage5CopyEditor } from "./SwadeshPage5CopyEditor";
+import { SwadeshPage6CopyEditor } from "./SwadeshPage6CopyEditor";
+import { SwadeshPage1CopyEditor } from "./SwadeshPage1CopyEditor";
+import { SwadeshPage8CopyEditor } from "./SwadeshPage8CopyEditor";
+import { SwadeshPage7CopyEditor } from "./SwadeshPage7CopyEditor";
+import { SwadeshPage4CopyEditor } from "./SwadeshPage4CopyEditor";
 import { ProfessionalColorPicker } from "./ProfessionalColorPicker";
 import {
   normalizeParagraphTypography,
@@ -109,10 +121,12 @@ const hjPresetOptions: Array<{ value: HyphenationJustificationPresetName; label:
 ];
 
 type ArticleInspectorPanelProps = {
+  referenceLayout?: ArticleLayout;
   articleData: ArticleData;
   compositionSettings: ArticleCompositionSettings;
   metrics: ArticleCompositionMetrics;
   storyId: string;
+  templateStoryNumber?: number;
   interactionMode: "frame" | "content";
   breadcrumb?: string[];
   frameSummary?: {
@@ -615,96 +629,6 @@ const StagedTextarea = memo(function StagedTextarea({
   );
 });
 
-const FontSizeControl = memo(function FontSizeControl({
-  value,
-  min,
-  max,
-  step = 1,
-  onChange,
-}: {
-  value: number;
-  min: number;
-  max: number;
-  step?: number;
-  onChange: (value: number) => void;
-}) {
-  const [localValue, setLocalValue] = useState(String(value));
-
-  useEffect(() => {
-    setLocalValue(String(value));
-  }, [value]);
-
-  const commit = useCallback(
-    (nextValue: number) => {
-      const rounded = Math.round(clampNumber(nextValue, min, max) * 100) / 100;
-
-      setLocalValue(String(rounded));
-
-      if (rounded !== value) {
-        onChange(rounded);
-      }
-    },
-    [max, min, onChange, value],
-  );
-
-  const applyDelta = useCallback(
-    (delta: number) => {
-      const parsed = Number(localValue);
-
-      commit((Number.isFinite(parsed) ? parsed : value) + delta);
-    },
-    [commit, localValue, value],
-  );
-
-  return (
-    <div className="font-size-control">
-      <button type="button" aria-label="Decrease font size" onClick={() => applyDelta(-step)}>
-        -
-      </button>
-      <input
-        type="number"
-        min={min}
-        max={max}
-        step={step}
-        value={localValue}
-        onChange={(event) => {
-          setLocalValue(event.target.value);
-          const parsed = Number(event.target.value);
-
-          if (Number.isFinite(parsed)) {
-            commit(parsed);
-          }
-        }}
-        onWheel={(event) => {
-          if (document.activeElement !== event.currentTarget) {
-            return;
-          }
-
-          event.preventDefault();
-          applyDelta(event.deltaY < 0 ? step : -step);
-        }}
-        onKeyDown={(event) => {
-          if (event.key !== "ArrowUp" && event.key !== "ArrowDown") {
-            return;
-          }
-
-          event.preventDefault();
-          const delta = event.ctrlKey ? 0.5 : event.shiftKey ? 5 : step;
-
-          applyDelta(event.key === "ArrowUp" ? delta : -delta);
-        }}
-        onBlur={() => {
-          const parsed = Number(localValue);
-          commit(Number.isFinite(parsed) ? parsed : value);
-        }}
-      />
-      <button type="button" aria-label="Increase font size" onClick={() => applyDelta(step)}>
-        +
-      </button>
-    </div>
-  );
-});
-
 const PropertyGroup = memo(function PropertyGroup({
   id,
   collapsed,
@@ -767,10 +691,12 @@ const Field = memo(function Field({
 });
 
 export function ArticleInspectorPanel({
+  referenceLayout,
   articleData,
   compositionSettings,
   metrics,
   storyId,
+  templateStoryNumber,
   interactionMode,
   breadcrumb,
   frameSummary,
@@ -824,6 +750,15 @@ export function ArticleInspectorPanel({
     },
   );
   const selectedObject = selectedObjectType;
+  const referenceIndex = referenceTextIndex(selectedObject);
+  const insetBlocks = referenceLayout ? referenceTextBlocks(referenceLayout) : [];
+  const availableObjectOptions = referenceLayout ? [
+    ...objectOptions.filter(option => ["headline", "image"].includes(option.id) || (option.id === "body" && referenceLayout.body.columns.some(c => c.referenceStreamKey === "main")) || (option.id === "subheadline" && referenceLayout.subheadline.text) || (option.id === "byline" && referenceLayout.byline.text) || (option.id === "caption" && referenceLayout.caption) || (option.id === "kicker" && referenceLayout.kicker) || (option.id === "strap" && referenceLayout.strap)),
+    ...insetBlocks.map((_, i) => ({ id: `referenceText:${i}` as EditorObjectType, label: `Inset text ${i + 1}`, icon: LetterText })),
+    ...(referenceLayout.referenceBodyStreams ?? []).map(stream => ({ id: `referenceBody:${stream.key}` as EditorObjectType, label: stream.label, icon: LetterText })),
+    ...referenceImageParts(referenceLayout).map(part => ({ id: `referenceImage:${part.key}` as EditorObjectType, label: part.label, icon: ImageIcon })),
+  ] : objectOptions;
+
   const maxImageColumnSpan = Math.max(1, metrics.columnCount);
   const maxImageHeight = Math.max(1, Math.floor(storyHeight - 36));
   const imageCrop = imageSettings.imageCrop ?? defaultImageCrop;
@@ -834,8 +769,8 @@ export function ArticleInspectorPanel({
     cropX: number;
     cropY: number;
   } | null>(null);
-  const selectedOption = objectOptions.find((option) => option.id === selectedObject) ?? objectOptions[0];
-  const isTextObject = !["image", "pageHeader", "pageFooter", "pageNumber", "advertisement", "factBox"].includes(
+  const selectedOption = availableObjectOptions.find((option) => option.id === selectedObject) ?? objectOptions[0];
+  const isTextObject = !selectedObject.startsWith("referenceImage:") && !["image", "pageHeader", "pageFooter", "pageNumber", "advertisement", "factBox"].includes(
     selectedObject,
   );
   const selectedLabel = selectedOption.label;
@@ -854,6 +789,13 @@ export function ArticleInspectorPanel({
                 ? "credit"
                 : "headline";
   const currentRichText = useMemo(() => {
+    if (referenceLayout && isReferenceTextObject(selectedObject)) return getReferenceTextContent(articleData, referenceLayout, selectedObject);
+    if (referenceLayout && selectedObject === "body") return getReferenceMainContent(articleData, referenceLayout);
+    if (referenceLayout && ["headline", "subheadline", "body"].includes(selectedObject) && !articleData.referenceEdits?.fields.includes(`data.${selectedObject}`)) return selectedObject === "body" ? getReferenceMainContent(articleData, referenceLayout) : referenceLayout[selectedObject as "headline" | "subheadline"].text;
+
+    if (referenceLayout && (selectedObject === "kicker" || selectedObject === "strap")) return articleData.referenceEdits?.fields.includes(`data.${selectedObject}`) ? articleData[selectedObject].text : referenceLayout[selectedObject]?.textBlock.text ?? articleData[selectedObject].text;
+
+
     if (currentTextField === "subheadline") {
       return articleData.subheadline;
     }
@@ -874,7 +816,7 @@ export function ArticleInspectorPanel({
     }
 
     return articleData.headline;
-  }, [articleData, currentTextField]);
+  }, [articleData, currentTextField, referenceLayout, referenceIndex, selectedObject]);
   const currentStyle = getRichTextStyle(currentRichText);
   const paragraphBinding = getObjectParagraphStyleBinding(selectedObject);
   const selectedObjectAlignment = getObjectAlignment(articleData.typography, selectedObject);
@@ -902,7 +844,7 @@ export function ArticleInspectorPanel({
     [articleData.containerStyles],
   );
   const selectedFrameStyleKey = objectFrameStyleKeys[selectedObject];
-  const selectedFrameStyle = selectedFrameStyleKey ? normalizedContainerStyles[selectedFrameStyleKey] : null;
+  const selectedFrameStyle = isReferenceTextObject(selectedObject) ? { ...normalizedContainerStyles.subheadline, ...getReferenceTextEdit(articleData, selectedObject)?.frame } : selectedFrameStyleKey ? normalizedContainerStyles[selectedFrameStyleKey] : null;
   const [frameAlignmentTarget, setFrameAlignmentTarget] = useState<FrameAlignmentTarget>("margins");
 
   useEffect(() => {
@@ -1138,6 +1080,11 @@ export function ArticleInspectorPanel({
   };
 
   const updateSelectedObjectAlignment = (alignment: UniversalTypographyControls["bodyAlignment"]) => {
+    if (referenceLayout && isReferenceTextObject(selectedObject)) {
+      onArticleChange("referenceEdits", withReferenceObject(articleData, selectedObject, { style: { ...getReferenceTextEdit(articleData, selectedObject)?.style, align: alignment } }));
+      return;
+    }
+
     updateUniversalTypography({
       ...setObjectAlignment(articleData.typography, selectedObject, alignment),
       ...(selectedObject === "body" && alignment === "justify"
@@ -1273,7 +1220,7 @@ export function ArticleInspectorPanel({
       return currentStyle.horizontalScale ?? 100;
     }
 
-    return 100;
+    return referenceLayout ? articleData.referenceEdits?.horizontalScale?.body ?? 100 : 100;
   };
 
   const updateBodyHorizontalScale = (horizontalScale: number) => {
@@ -1284,7 +1231,9 @@ export function ArticleInspectorPanel({
 
     if (typographyEditingScope === "selection") {
       updateSelectedRichTextStyle({ horizontalScale });
+      return;
     }
+    if (referenceLayout) onArticleChange("referenceEdits", withReferenceHorizontalScale(articleData, "body", horizontalScale, referenceLayout));
   };
 
   const getBodyVerticalScaleValue = () => {
@@ -1311,6 +1260,15 @@ export function ArticleInspectorPanel({
   };
 
   const updateSelectedRichText = (content: RichTextContent) => {
+    if (referenceLayout && isReferenceTextObject(selectedObject)) {
+      onArticleChange("referenceEdits", withReferenceObject(articleData, selectedObject, { content }));
+      return;
+    }
+
+    if (referenceLayout && (selectedObject === "kicker" || selectedObject === "strap")) {
+      onArticleChange(selectedObject, { ...articleData[selectedObject], text: content });
+      return;
+    }
     if (valuesEqual(currentRichText, content)) {
       return;
     }
@@ -1363,6 +1321,11 @@ export function ArticleInspectorPanel({
   };
 
   const updateSelectedFrameStyle = (style: Partial<ObjectContainerStyle>) => {
+    if (referenceLayout && isReferenceTextObject(selectedObject)) {
+      onArticleChange("referenceEdits", withReferenceObject(articleData, selectedObject, { frame: { ...getReferenceTextEdit(articleData, selectedObject)?.frame, ...style } }));
+      return;
+    }
+
     if (!selectedFrameStyleKey) {
       return;
     }
@@ -1423,7 +1386,7 @@ export function ArticleInspectorPanel({
   };
 
   return (
-    <aside className="article-inspector properties-panel" aria-label="Object properties">
+    <aside data-quick-inspector="true" className="article-inspector properties-panel" aria-label="Object properties">
       <header className="properties-header">
         <div>
           <span>Object Properties</span>
@@ -1444,6 +1407,28 @@ export function ArticleInspectorPanel({
         </section>
       ) : null}
 
+      {referenceLayout ? <ReferenceLayoutControls layout={referenceLayout} data={articleData} selected={selectedObject} onSelect={onSelectedObjectTypeChange} onChange={edits => onArticleChange("referenceEdits", edits)} /> : null}
+      {compositionSettings.editorialTemplateId === "SwadeshJyotiPage4" && articleData.swadeshPage4 ? (
+        <SwadeshPage4CopyEditor value={articleData.swadeshPage4} slotNumber={templateStoryNumber} onChange={copy => onArticleChange("swadeshPage4", copy)} />
+      ) : null}
+      {compositionSettings.editorialTemplateId === "SwadeshJyotiPage1" && articleData.swadeshPage1 ? (
+        <SwadeshPage1CopyEditor value={articleData.swadeshPage1} slotNumber={templateStoryNumber} onChange={copy => onArticleChange("swadeshPage1", copy)} />
+      ) : null}
+      {compositionSettings.editorialTemplateId === "SwadeshJyotiPage8" && articleData.swadeshPage8 ? (
+        <SwadeshPage8CopyEditor value={articleData.swadeshPage8} slotNumber={templateStoryNumber} onChange={copy => onArticleChange("swadeshPage8", copy)} />
+      ) : null}
+      {compositionSettings.editorialTemplateId === "SwadeshJyotiPage7" && articleData.swadeshPage7 ? (
+        <SwadeshPage7CopyEditor value={articleData.swadeshPage7} slotNumber={templateStoryNumber} onChange={copy => onArticleChange("swadeshPage7", copy)} />
+      ) : null}
+      {compositionSettings.editorialTemplateId === "SwadeshJyotiPage6" && articleData.swadeshPage6 ? (
+        <SwadeshPage6CopyEditor value={articleData.swadeshPage6} slotNumber={templateStoryNumber} onChange={copy => onArticleChange("swadeshPage6", copy)} />
+      ) : null}
+      {compositionSettings.editorialTemplateId === "SwadeshJyotiPage5" && articleData.swadeshPage5 ? (
+        <SwadeshPage5CopyEditor value={articleData.swadeshPage5} onChange={copy => onArticleChange("swadeshPage5", copy)} />
+      ) : null}
+      {compositionSettings.editorialTemplateId === "SwadeshJyotiPage3" && articleData.swadeshPage3 ? (
+        <SwadeshPage3CopyEditor value={articleData.swadeshPage3} onChange={copy => onArticleChange("swadeshPage3", copy)} />
+      ) : null}
       {interactionMode === "frame" ? (
         <>
           <section className="frame-mode-banner" aria-label="Frame editing mode">
@@ -1529,7 +1514,7 @@ export function ArticleInspectorPanel({
         <>
 
       <section className="object-picker" aria-label="Selectable objects">
-        {objectOptions.map((option) => {
+        {availableObjectOptions.map((option) => {
           const Icon = option.icon;
 
           return (
@@ -1566,18 +1551,23 @@ export function ArticleInspectorPanel({
             </div>
 
             <Field label="Font Family">
-              <select disabled value="Cliff Noto Devanagari">
-                <option>Cliff Noto Devanagari</option>
-              </select>
+              <HeadlineFontFamilyControl
+                disabled={selectedObject !== "headline"}
+                value={selectedObject === "headline" ? typographySettings.headlineFontFamily : undefined}
+                text={richTextToPlainText(currentRichText)}
+                onChange={family => updateTypography("headlineFontFamily", family)}
+              />
             </Field>
 
             {selectedObject === "headline" ? (
               <>
                 <Field label="Font Size">
                   <FontSizeControl
+                    key={`${storyId}:${selectedObject}:${typographyEditingScope}:${selectedParagraphIndex}`}
                     value={typographySettings.headlineFontSize}
-                    min={12}
-                    max={60}
+                    min={1}
+                    max={Math.max(200, typographySettings.headlineFontSize)}
+                    preservePrecision={Boolean(referenceLayout)}
                     onChange={(value) => updateTypography("headlineFontSize", value)}
                   />
                 </Field>
@@ -1607,9 +1597,11 @@ export function ArticleInspectorPanel({
               <>
                 <Field label="Size">
                   <FontSizeControl
+                    key={`${storyId}:${selectedObject}:${typographyEditingScope}:${selectedParagraphIndex}`}
                     value={typographySettings.subheadlineFontSize}
-                    min={10}
-                    max={30}
+                    min={1}
+                    max={Math.max(200, typographySettings.subheadlineFontSize)}
+                    preservePrecision={Boolean(referenceLayout)}
                     onChange={(value) => updateTypography("subheadlineFontSize", value)}
                   />
                 </Field>
@@ -1691,9 +1683,11 @@ export function ArticleInspectorPanel({
                 </Field>
                 <Field label="Body Size">
                   <FontSizeControl
+                    key={`${storyId}:${selectedObject}:${typographyEditingScope}:${selectedParagraphIndex}`}
                     value={getBodyFontSizeValue()}
-                    min={8}
-                    max={60}
+                    min={1}
+                    max={Math.max(200, getBodyFontSizeValue())}
+                    preservePrecision={Boolean(referenceLayout)}
                     step={0.1}
                     onChange={updateBodyFontSize}
                   />
@@ -1775,19 +1769,19 @@ export function ArticleInspectorPanel({
                   <div className="condense-expand-control">
                     <input
                       type="range"
-                      min={80}
-                      max={120}
+                      min={referenceLayout ? 25 : 80}
+                      max={referenceLayout ? 400 : 120}
                       step={1}
                       value={getBodyHorizontalScaleValue()}
-                      disabled={typographyEditingScope === "story"}
+                      disabled={!referenceLayout && typographyEditingScope === "story"}
                       onChange={(event) => updateBodyHorizontalScale(Number(event.target.value))}
                     />
                     <StagedNumberInput
                       value={getBodyHorizontalScaleValue()}
-                      min={80}
-                      max={120}
+                      min={referenceLayout ? 25 : 80}
+                      max={referenceLayout ? 400 : 120}
                       step={1}
-                      disabled={typographyEditingScope === "story"}
+                      disabled={!referenceLayout && typographyEditingScope === "story"}
                       onCommit={updateBodyHorizontalScale}
                     />
                   </div>

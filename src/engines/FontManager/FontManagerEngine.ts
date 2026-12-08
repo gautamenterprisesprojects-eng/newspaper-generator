@@ -14,6 +14,7 @@ export const FONT_VERSION = "cliffdemo3 parity burn-gate 2026-09-17";
 export const NEWSPAPER_FONT_FAMILIES = {
   sans: "Cliff Noto Sans Devanagari",
   serif: "Cliff Noto Serif Devanagari",
+  englishBody: "Tinos",
   editorialHeadline: "Tiro Devanagari Hindi",
   bodySerifCondensed: "Cliff Noto Serif Devanagari ExtraCondensed",
   headlineRozha: "Rozha One",
@@ -25,6 +26,7 @@ export const NEWSPAPER_FONT_FAMILIES = {
 export const NEWSPAPER_FONT_STACKS = {
   sans: `${NEWSPAPER_FONT_FAMILIES.sans}, sans-serif`,
   serif: `${NEWSPAPER_FONT_FAMILIES.serif}, serif`,
+  englishBody: `"${NEWSPAPER_FONT_FAMILIES.englishBody}", Georgia, "Times New Roman", serif`,
   editorialHeadline: `${NEWSPAPER_FONT_FAMILIES.editorialHeadline}, ${NEWSPAPER_FONT_FAMILIES.serif}, serif`,
   bodySerifCondensed: `${NEWSPAPER_FONT_FAMILIES.bodySerifCondensed}, ${NEWSPAPER_FONT_FAMILIES.serif}, serif`,
   headlineRozha: `${NEWSPAPER_FONT_FAMILIES.headlineRozha}, ${NEWSPAPER_FONT_FAMILIES.serif}, serif`,
@@ -46,21 +48,9 @@ export type NewspaperHeadlineFontSelection = {
   fontStyle: "400" | "700";
 };
 
-const headlineDisplayFonts: NewspaperHeadlineFontSelection[] = [
-  { fontFamily: NEWSPAPER_FONT_STACKS.headlineRozha, fontStyle: "700" },
-  { fontFamily: NEWSPAPER_FONT_STACKS.headlineRanga, fontStyle: "700" },
-  { fontFamily: NEWSPAPER_FONT_STACKS.headlineAmita, fontStyle: "700" },
-  { fontFamily: NEWSPAPER_FONT_STACKS.headlineKalam, fontStyle: "700" },
-];
-
-const hashStableText = (value: string) => {
-  let hash = 2166136261;
-  for (let index = 0; index < value.length; index += 1) {
-    hash ^= value.charCodeAt(index);
-    hash = Math.imul(hash, 16777619);
-  }
-
-  return hash >>> 0;
+const WIZARD_HINDI_HEADLINE_FONT: NewspaperHeadlineFontSelection = {
+  fontFamily: NEWSPAPER_FONT_STACKS.sans,
+  fontStyle: "700",
 };
 
 
@@ -97,13 +87,11 @@ export const isDevanagariNewspaperText = (text: string | null | undefined) =>
 export const selectNewspaperHeadlineFont = ({
   text,
   priority,
-  columnSpan,
   contentLanguage,
-  slotKey,
 }: HeadlineFontSelectionInput): NewspaperHeadlineFontSelection => {
   // NMS export only (?nmsExport=1 + bundle recipe): headline face per story
-  // role from the recipe. Wizard sessions skip this and keep the committed
-  // rotation below -- cliffdemo3 included.
+  // role from the recipe. Wizard sessions skip this and use Cliff Noto Sans
+  // Devanagari 700 for Hindi, matching the server faces.
   const recipePick = getNmsExportRecipe()?.fonts.headlineByPriority?.[priority];
   if (recipePick?.family && !(contentLanguage === "english" && !isDevanagariNewspaperText(text))) {
     return { fontFamily: recipePick.family, fontStyle: recipePick.weight };
@@ -112,13 +100,7 @@ export const selectNewspaperHeadlineFont = ({
     return { fontFamily: NEWSPAPER_FONT_STACKS.serif, fontStyle: "700" };
   }
 
-  const safeColumnSpan = Number.isFinite(columnSpan) ? Math.max(1, Math.round(columnSpan)) : 2;
-  const numericSlot = Number(slotKey);
-  const index = Number.isFinite(numericSlot) && numericSlot > 0
-    ? (Math.round(numericSlot) - 1) % headlineDisplayFonts.length
-    : hashStableText(`${priority}|${safeColumnSpan}|${slotKey ?? ""}|${text}`) % headlineDisplayFonts.length;
-
-  return headlineDisplayFonts[index];
+  return WIZARD_HINDI_HEADLINE_FONT;
 };
 
 export const NEWSPAPER_FONT_DEFINITIONS: NewspaperFontDefinition[] = [
@@ -161,6 +143,52 @@ export const NEWSPAPER_FONT_DEFINITIONS: NewspaperFontDefinition[] = [
     weight: 700,
     style: "normal",
     pdfRole: "serif",
+  },
+  {
+    id: "tinos-regular",
+    role: "englishBody",
+    family: "Tinos",
+    cssFamily: `"Tinos", Georgia, "Times New Roman", serif`,
+    source: "/fonts/Tinos-Regular.ttf",
+    weight: 400,
+    style: "normal",
+    pdfRole: "englishBody",
+  },
+  // The condensed cut English body copy is actually set in. Registered with
+  // BOTH weights on purpose: resolveNewspaperCanvasFontStyle snaps a
+  // requested weight down to the largest REGISTERED weight <= it, so with
+  // 400 present the body's "550" still resolves to 400 exactly as it does
+  // for plain Tinos today, while a genuine 700 run now gets the real bold
+  // face instead of a synthesised one.
+  {
+    id: "tinos-condensed-regular",
+    role: "englishBody",
+    family: "Tinos Condensed",
+    cssFamily: `"Tinos Condensed", "Tinos", Georgia, "Times New Roman", serif`,
+    source: "/fonts/TinosCondensed-Regular.ttf",
+    weight: 400,
+    style: "normal",
+    pdfRole: "englishBody",
+  },
+  {
+    id: "tinos-condensed-medium",
+    role: "englishBody",
+    family: "Tinos Condensed",
+    cssFamily: `"Tinos Condensed", "Tinos", Georgia, "Times New Roman", serif`,
+    source: "/fonts/TinosCondensed-Medium.ttf",
+    weight: 550,
+    style: "normal",
+    pdfRole: "englishBody",
+  },
+  {
+    id: "tinos-condensed-bold",
+    role: "englishBody",
+    family: "Tinos Condensed",
+    cssFamily: `"Tinos Condensed", "Tinos", Georgia, "Times New Roman", serif`,
+    source: "/fonts/TinosCondensed-Bold.ttf",
+    weight: 700,
+    style: "normal",
+    pdfRole: "englishBody",
   },
   {
     id: "cliff-noto-serif-devanagari-extra-condensed-regular",
@@ -247,6 +275,12 @@ export const NEWSPAPER_FONT_DEFINITIONS: NewspaperFontDefinition[] = [
 const REQUIRED_FONT_DEFINITIONS = NEWSPAPER_FONT_DEFINITIONS.filter(
   (font) =>
     font.weight === 400 ||
+    // English body copy is set at 550, so its face has to be fetched,
+    // gated and embedded like a 400 one. Being last among the required
+    // englishBody entries also makes it the face the PDF embeds for that
+    // role (embedFonts keeps the last writer per role), which is what the
+    // body is actually drawn in.
+    font.id === "tinos-condensed-medium" ||
     font.id === "cliff-noto-serif-devanagari-extra-condensed-medium" ||
     font.id === "ranga-bold" ||
     font.id === "kalam-bold" ||
@@ -453,6 +487,9 @@ export const loadAllNewspaperFontFaces = async () => {
   await Promise.all([
     document.fonts.load(`400 16px "Tinos"`).catch(() => undefined),
     document.fonts.load(`700 16px "Tinos"`).catch(() => undefined),
+    document.fonts.load(`400 16px "Tinos Condensed"`).catch(() => undefined),
+    document.fonts.load(`550 16px "Tinos Condensed"`).catch(() => undefined),
+    document.fonts.load(`700 16px "Tinos Condensed"`).catch(() => undefined),
   ]);
   await document.fonts.ready;
 };
@@ -528,6 +565,9 @@ export const assertCliffDemo3DisplayFontsEngaged = async (): Promise<CliffDemo3F
     document.fonts.load(`700 16px "${NEWSPAPER_FONT_FAMILIES.sans}"`).catch(() => undefined),
     document.fonts.load(`400 16px "Tinos"`).catch(() => undefined),
     document.fonts.load(`700 16px "Tinos"`).catch(() => undefined),
+    document.fonts.load(`400 16px "Tinos Condensed"`).catch(() => undefined),
+    document.fonts.load(`550 16px "Tinos Condensed"`).catch(() => undefined),
+    document.fonts.load(`700 16px "Tinos Condensed"`).catch(() => undefined),
   ]);
   primeNewspaperFontsOnCanvas();
 
@@ -720,6 +760,9 @@ export const waitForNewspaperFonts = async (): Promise<FontManagerState> => {
     // blocked page.
     document.fonts.load(`400 16px "Tinos"`).catch(() => undefined),
     document.fonts.load(`700 16px "Tinos"`).catch(() => undefined),
+    document.fonts.load(`400 16px "Tinos Condensed"`).catch(() => undefined),
+    document.fonts.load(`550 16px "Tinos Condensed"`).catch(() => undefined),
+    document.fonts.load(`700 16px "Tinos Condensed"`).catch(() => undefined),
   ]);
   await document.fonts.ready;
 

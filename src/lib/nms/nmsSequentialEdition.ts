@@ -3,7 +3,8 @@ import type { TemplateId } from "@/engines/TemplateLayout/TemplateTypes";
 import { EDITOR_RAIL_FRONT_TEMPLATE_ID } from "@/engines/MasterPage/YouthUpdateConfig";
 import type { NmsBundleArticle, NmsBundlePayload } from "./nmsBundleTypes";
 import { textValue } from "./nmsBundleTypes";
-import { fetchNationalAndMadhyaPradeshFill } from "./nmsNewsFill";
+import { fetchNmsPageFill, normalizeHeadline } from "./nmsNewsFill";
+import { nmsArticleKeys, assertNmsEditionIntegrity } from "./nmsEditionIntegrity";
 
 /**
  * NMS PageMint editions always open with this wizard front layout:
@@ -109,14 +110,8 @@ export const getNmsTemplateBoxCount = (templateId: TemplateId) => {
   if (!definition) {
     throw new Error(`Unknown NMS layout template: ${templateId}`);
   }
-  // Story 1 on the editor-rail front is fixed page furniture (portrait,
-  // name, place and designation), not a printable article box. Keeping it
-  // out of NMS capacity prevents a real bundle article from being consumed
-  // behind that artwork.
-  if (templateId === EDITOR_RAIL_FRONT_TEMPLATE_ID) {
-    return definition.slots.filter((slot) => slot.storyNumber !== 1).length;
-  }
-  return definition.storyCount;
+  // The portrait rail is furniture, not a printable news box.
+  return templateId === EDITOR_RAIL_FRONT_TEMPLATE_ID ? 8 : definition.storyCount;
 };
 
 export const pickNmsInsideTemplateId = (
@@ -137,7 +132,7 @@ const insideLayoutName = (templateId: TemplateId) =>
 
 export const planNmsSequentialPages = (
   nmsArticles: NmsBundleArticle[],
-  pickInside: (usedTemplateIds: ReadonlySet<TemplateId>) => TemplateId = (used) => pickNmsInsideTemplateId(used),
+  pickInside?: (usedTemplateIds: ReadonlySet<TemplateId>) => TemplateId,
   frontTemplateId: TemplateId = NMS_FRONT_TEMPLATE_ID,
 ): Array<Omit<NmsEditionPagePlan, "articles" | "fillArticleCount"> & {
   nmsArticles: NmsBundleArticle[];
@@ -147,14 +142,27 @@ export const planNmsSequentialPages = (
     throw new Error("NMS bundle has no articles to lay out.");
   }
 
-  const remaining = [...nmsArticles];
+  const seenIds = new Set<string>();
+  const seenHeadlines = new Set<string>();
+  const seenContent = new Set<string>();
+  const remaining = nmsArticles.filter((article, index) => {
+    const id = articleKey(article, index);
+    const headline = normalizeHeadline(textValue(article.headline));
+    const keys = nmsArticleKeys(article);
+    if (seenIds.has(id) || (headline && seenHeadlines.has(headline)) || keys.some((key) => seenContent.has(key))) return false;
+    keys.forEach((key) => seenContent.add(key));
+    seenIds.add(id);
+    if (headline) seenHeadlines.add(headline);
+    return true;
+  });
   const pages: Array<Omit<NmsEditionPagePlan, "articles" | "fillArticleCount"> & {
     nmsArticles: NmsBundleArticle[];
     fillNeeded: number;
   }> = [];
 
   const frontBoxCount = getNmsTemplateBoxCount(frontTemplateId);
-  const frontNms = remaining.splice(0, frontBoxCount);
+  const frontReporterLimit = frontBoxCount;
+  const frontNms = remaining.splice(0, frontReporterLimit);
   pages.push({
     pageNumber: 1,
     pageKind: "front",
@@ -168,7 +176,14 @@ export const planNmsSequentialPages = (
 
   const usedInside = new Set<TemplateId>();
   while (remaining.length > 0) {
-    const templateId = pickInside(usedInside);
+    // Fit seven/eight remaining reporter stories on one inside page instead
+    // of opening a mostly-wire third page after the default six-box layout.
+    const fittingInside = remaining.length <= 8
+      ? NMS_INSIDE_LAYOUTS.find((layout) => getNmsTemplateBoxCount(layout.id) >= remaining.length
+          && getNmsTemplateBoxCount(layout.id) <= 8)
+      : undefined;
+    const templateId = pickInside ? pickInside(usedInside)
+      : fittingInside?.id ?? pickNmsInsideTemplateId(usedInside);
     usedInside.add(templateId);
     const boxCount = getNmsTemplateBoxCount(templateId);
     const pageNms = remaining.splice(0, boxCount);
@@ -194,19 +209,23 @@ export const buildNmsSequentialEdition = async (
 ): Promise<NmsEditionPlan> => {
   const planned = planNmsSequentialPages(nmsArticles, pickInside, frontTemplateId);
   const usedIds = new Set(nmsArticles.map((article, index) => articleKey(article, index)));
+  const usedHeadlines = new Set(nmsArticles.map((article) => normalizeHeadline(textValue(article.headline))));
+  const usedContent = new Set(nmsArticles.flatMap(nmsArticleKeys));
   const pages: NmsEditionPagePlan[] = [];
 
   for (const page of planned) {
     const fillArticles = page.fillNeeded > 0
-      ? await fetchNationalAndMadhyaPradeshFill(page.fillNeeded, usedIds)
+      ? await fetchNmsPageFill(page.fillNeeded, usedIds, usedHeadlines, usedContent)
       : [];
     if (fillArticles.length < page.fillNeeded) {
       throw new Error(
-        `Page ${page.pageNumber} (${page.templateName}) needs ${page.fillNeeded} National/Madhya Pradesh fill articles but only ${fillArticles.length} were available.`,
+        `Page ${page.pageNumber} (${page.templateName}) needs ${page.fillNeeded} unique National/International/Sports fill articles but only ${fillArticles.length} were available.`,
       );
     }
     for (const [index, article] of fillArticles.entries()) {
       usedIds.add(articleKey(article, nmsArticles.length + index));
+      usedHeadlines.add(normalizeHeadline(textValue(article.headline)));
+      nmsArticleKeys(article).forEach((key) => usedContent.add(key));
     }
     pages.push({
       pageNumber: page.pageNumber,
@@ -220,9 +239,11 @@ export const buildNmsSequentialEdition = async (
     });
   }
 
-  return {
+  const edition = {
     pages,
-    nmsArticleCount: nmsArticles.length,
+    nmsArticleCount: pages.reduce((sum, page) => sum + page.nmsArticleCount, 0),
     filledArticleCount: pages.reduce((sum, page) => sum + page.fillArticleCount, 0),
   };
+  assertNmsEditionIntegrity({ articles: nmsArticles, editionPlan: edition });
+  return edition;
 };

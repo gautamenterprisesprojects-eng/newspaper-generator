@@ -42,7 +42,7 @@ export async function POST(request: NextRequest) {
 
   const queuedPdf = isAllowedNmsPageMintTarget(payload);
   if (queuedPdf) {
-    startNmsPdfJob(payload, stored);
+    await startNmsPdfJob(payload, stored);
   }
 
   return json({
@@ -83,5 +83,4 @@ export async function GET(request: NextRequest) {
 
   return json({ success: true, latest, files });
 }
-
 

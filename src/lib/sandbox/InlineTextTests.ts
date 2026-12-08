@@ -1,0 +1,5 @@
+import {test} from "node:test";
+import assert from "node:assert/strict";
+import {graphemeBoundaries, snapGrapheme, locateVisibleCopy} from "./inlineText";
+test("Devanagari caret positions preserve matras and conjunct clusters",()=>{for(const text of ["भोपाल में गेहूँ के दाम बढ़े","क्षेत्र","प्रश्न","हिन्दी","क़ीमत"]){const boundaries=graphemeBoundaries(text);for(let i=0;i<=text.length;i++){assert.ok(boundaries.includes(snapGrapheme(text,i)));assert.ok(snapGrapheme(text,i,"before")<=i);assert.ok(snapGrapheme(text,i,"after")>=i);}}assert.deepEqual(graphemeBoundaries("क्ष"),[0,3]);});
+test("visible body matching preserves unseen copy and locates repeated words sequentially",()=>{const source="भोपाल. पहली खबर आई।\n\nपहली खबर आई। आगे की पूरी खबर सुरक्षित है।",first=locateVisibleCopy(source,"पहली खबर आई।")!;const second=locateVisibleCopy(source,"पहली खबर आई।",first.end)!;assert.ok(second.start>first.start);const edited=source.slice(0,second.start)+"दूसरी खबर आई।"+source.slice(second.end);assert.match(edited,/आगे की पूरी खबर सुरक्षित है।$/u);assert.match(edited,/^भोपाल\. पहली खबर आई।/u);assert.equal(locateVisibleCopy(source,"अनुपलब्ध शब्द"),null);});

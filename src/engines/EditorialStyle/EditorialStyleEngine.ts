@@ -37,11 +37,14 @@ export type EditorialStyleSet = {
 };
 
 const baseSans = getNewspaperFontStack("sans");
-const baseSerif = getNewspaperFontStack("serif");
 
 /**
- * English newspaper body serif (Tinos, a Times New Roman metric clone,
- * registered in globals.css) -- baseSans's Latin glyphs come from the
+ * English newspaper body serif: a condensed cut of Tinos, itself a Times New
+ * Roman metric clone (both registered in globals.css; the condensed faces are
+ * generated from the Tinos ones at 85% width, since no free condensed Times
+ * exists). Plain Tinos is kept next in the stack so a missing condensed file
+ * degrades to exactly the previous rendering rather than to Georgia.
+ * baseSans's Latin glyphs come from the
  * Devanagari-tuned Noto Sans stack, which justifies English narrow-column
  * copy with visibly wide, uneven word-gaps (no hyphenation, wide default
  * character widths). Only ever used when a story's contentLanguage is
@@ -49,7 +52,7 @@ const baseSerif = getNewspaperFontStack("serif");
  * copy always keeps baseSans, completely unaffected by this constant
  * existing.
  */
-export const ENGLISH_NEWSPAPER_BODY_FONT_FAMILY = `"Tinos", Georgia, "Times New Roman", serif`;
+export const ENGLISH_NEWSPAPER_BODY_FONT_FAMILY = `"Tinos Condensed", "Tinos", Georgia, "Times New Roman", serif`;
 
 const getHeadlineWeight = (priority: StoryPriority) => {
   if (priority === "lead") {
@@ -89,7 +92,7 @@ export const createEditorialStyles = ({
 }: EditorialStyleInput): EditorialStyleSet => ({
   headline: {
     fill: "#11100d",
-    fontFamily: baseSerif,
+    fontFamily: baseSans,
     fontSize: headlineSize,
     fontStyle: headlineWeight ?? getHeadlineWeight(priority),
     letterSpacing: 0,

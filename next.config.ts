@@ -5,6 +5,10 @@ const nextConfig: NextConfig = {
   // minimal node_modules) that the production Dockerfile copies instead of
   // shipping the full node_modules tree into the image.
   output: "standalone",
+  assetPrefix: process.env.PAGEMINT_SANDBOX_ASSET_PREFIX || undefined,
+  env: {
+    NEXT_PUBLIC_PAGEMINT_SANDBOX_ASSET_PREFIX: process.env.PAGEMINT_SANDBOX_ASSET_PREFIX || "",
+  },
   compiler: {
     // Strips every console.* call from the production client bundle at
     // build time -- the many diagnostic logs scattered through the

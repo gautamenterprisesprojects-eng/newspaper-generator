@@ -4,6 +4,10 @@ import { buildNmsSequentialEdition, resolveNmsFrontTemplateId } from "./nmsSeque
 import { postNmsPdfCallback } from "./nmsPdfCallback";
 import { markNmsBundleUsed } from "./nmsBundleStorage";
 import { cleanupOldNmsArtifacts } from "./nmsRetention";
+import { readFile } from "node:fs/promises";
+import path from "node:path";
+import { getNmsBundleDir } from "./nmsBundleStorage";
+import { NmsSerialQueue } from "./nmsSerialQueue";
 
 export const generateNmsPdfJob = async (payload: NmsBundlePayload, stored?: StoredNmsBundle) => {
   if (!isAllowedNmsPageMintTarget(payload)) {
@@ -43,7 +47,7 @@ export const generateNmsPdfJob = async (payload: NmsBundlePayload, stored?: Stor
     await postNmsPdfCallback(payload, pdfPath);
     callbackOk = true;
   } finally {
-    if (stored && callbackAttempted) {
+    if (stored && callbackOk) {
       await markNmsBundleUsed(stored);
     }
     await cleanupOldNmsArtifacts();
@@ -59,53 +63,35 @@ export const generateNmsPdfJob = async (payload: NmsBundlePayload, stored?: Stor
   };
 };
 
-// Each job launches a full headless Chromium that loads the whole editor
-// (~0.5-1 GB, up to 3 minutes). Without a cap, a burst of POSTs -- 8 jobs in
-// 70 seconds from one NMS user on 2026-09-21 -- launched them all at once,
-// OOM-killed the 8 GB VPS (no swap), starved nginx/sshd and took both sites
-// down with Cloudflare 522s. Jobs are async (NMS gets a callback), so
-// running them one or two at a time costs nothing but latency.
-const MAX_CONCURRENT_PDF_JOBS = Math.max(1, Number(process.env.NMS_PDF_MAX_CONCURRENCY) || 1);
-const pendingJobs: Array<() => Promise<void>> = [];
-const activeJobIds = new Set<string>();
-let runningJobs = 0;
+type QueueReference = Omit<StoredNmsBundle, "summary">;
+const queueGlobal = globalThis as typeof globalThis & { __nmsSerialPdfQueue?: NmsSerialQueue<QueueReference> };
 
-const drainPdfQueue = () => {
-  while (runningJobs < MAX_CONCURRENT_PDF_JOBS && pendingJobs.length > 0) {
-    const run = pendingJobs.shift()!;
-    runningJobs += 1;
-    void run().finally(() => {
-      runningJobs -= 1;
-      drainPdfQueue();
-    });
+export const getNmsPdfQueue = () => {
+  if (!queueGlobal.__nmsSerialPdfQueue) {
+    queueGlobal.__nmsSerialPdfQueue = new NmsSerialQueue<QueueReference>(
+      path.join(getNmsBundleDir(), "pdf-queue"),
+      async (reference) => {
+        const payload = JSON.parse(await readFile(reference.payloadFile, "utf8")) as NmsBundlePayload;
+        const summary = JSON.parse(await readFile(reference.summaryFile, "utf8")) as StoredNmsBundle["summary"];
+        console.log("[NMS PDF queue] starting", { job_id: payload.job_id, target_user_id: payload.target_user_id });
+        await generateNmsPdfJob(payload, { ...reference, summary });
+        console.log("[NMS PDF queue] completed", { job_id: payload.job_id });
+      },
+    );
   }
+  return queueGlobal.__nmsSerialPdfQueue;
 };
 
-export const startNmsPdfJob = (payload: NmsBundlePayload, stored: StoredNmsBundle) => {
-  const jobKey = String(payload.job_id ?? payload.bundle_id ?? "");
-  if (jobKey && activeJobIds.has(jobKey)) {
-    console.warn("[NMS PDF job] duplicate job ignored (already queued or running)", { job_id: jobKey });
-    return;
-  }
-  if (jobKey) activeJobIds.add(jobKey);
+export const startNmsPdfJob = async (payload: NmsBundlePayload, stored: StoredNmsBundle) => {
+  const { summary: _summary, ...reference } = stored;
+  const id = `${payload.target_user_id}:${payload.job_id || payload.bundle_id || stored.payloadFile}`;
+  const accepted = await getNmsPdfQueue().enqueue(id, reference);
   console.log("[NMS PDF job] queued sequential editor export", {
+    accepted,
     job_id: payload.job_id ?? null,
     bundle_id: payload.bundle_id ?? null,
     target_user_id: payload.target_user_id ?? null,
     pagemint_user_id: payload.pagemint_user_id ?? null,
     articleCount: Array.isArray(payload.articles) ? payload.articles.length : 0,
-    queueDepth: pendingJobs.length,
-    running: runningJobs,
-    maxConcurrent: MAX_CONCURRENT_PDF_JOBS,
   });
-  pendingJobs.push(async () => {
-    try {
-      await generateNmsPdfJob(payload, stored);
-    } catch (error: unknown) {
-      console.error("[NMS PDF job] failed", error);
-    } finally {
-      if (jobKey) activeJobIds.delete(jobKey);
-    }
-  });
-  drainPdfQueue();
 };

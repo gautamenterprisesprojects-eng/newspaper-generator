@@ -151,6 +151,68 @@
   font-display: swap;
 }
 
+/* English body copy only (ENGLISH_NEWSPAPER_BODY_FONT_FAMILY). A condensed
+   cut of Tinos generated from the two faces above by squeezing every outline
+   and advance width to 85% -- no free condensed Times clone exists, and a
+   real font file (rather than a draw-time horizontal scale) is what keeps
+   the composer's measurement, the Konva preview and the PDF canvas all
+   agreeing on one width. Vertical metrics are byte-identical to Tinos, so
+   leading and the baseline grid do not move. Devanagari body copy never
+   reaches this family (see composeArticleBox.ts's contentLanguage gate). */
+@font-face {
+  font-family: "Tinos Condensed";
+  src: url("/fonts/TinosCondensed-Regular.ttf") format("truetype");
+  font-weight: 400;
+  font-style: normal;
+  font-display: swap;
+}
+
+/* The weight English body copy is actually set at. composeArticleBox asks for
+   550; without a real 550 face resolveNewspaperCanvasFontStyle snapped that
+   down to 400. Tinos has no medium cut and its Regular/Bold are not
+   interpolation-compatible, so this one is emboldened from the Regular --
+   see scripts/make-condensed-tinos-medium.py. */
+@font-face {
+  font-family: "Tinos Condensed";
+  src: url("/fonts/TinosCondensed-Medium.ttf") format("truetype");
+  font-weight: 550;
+  font-style: normal;
+  font-display: swap;
+}
+
+@font-face {
+  font-family: "Tinos Condensed";
+  src: url("/fonts/TinosCondensed-Bold.ttf") format("truetype");
+  font-weight: 700;
+  font-style: normal;
+  font-display: swap;
+}
+
+/* cliffdemo1 Urdu edition only. Registered here (additive only) and never
+   referenced outside src/engines/Urdu/*, so no Hindi or English page can
+   reach these faces. Nastaliq sets headlines, Naskh sets body copy.
+
+   Both are variable fonts with a 400-700 weight axis, declared as a weight
+   RANGE so the browser instances them rather than synthesising a fake bold.
+   Nastaliq reports ascent 1904 / descent -596 per 1000 em -- a 2.50x line
+   box, against 1.70x for Naskh -- which is why Urdu headline slots carry
+   their own vertical metrics in UrduLayouts. */
+@font-face {
+  font-family: "Cliff Noto Nastaliq Urdu";
+  src: url("/fonts/urdu/NotoNastaliqUrdu-Variable.ttf") format("truetype");
+  font-weight: 400 700;
+  font-style: normal;
+  font-display: block;
+}
+
+@font-face {
+  font-family: "Cliff Noto Naskh Arabic";
+  src: url("/fonts/urdu/NotoNaskhArabic-Variable.ttf") format("truetype");
+  font-weight: 400 700;
+  font-style: normal;
+  font-display: block;
+}
+
 .zoom-control {
   position: fixed;
   right: 18px;
@@ -407,7 +469,7 @@
   grid-column: 3;
   display: flex;
   flex-direction: column;
-  justify-content: center;
+  justify-content: flex-start;
   gap: 14px;
   border-left: 1px solid rgba(25, 23, 20, 0.16);
   background:
@@ -415,6 +477,17 @@
     #f6f3ed;
   padding: 20px 12px;
   box-shadow: -12px 0 28px rgba(25, 23, 20, 0.1);
+}
+
+.publisher-focused-actions > :first-child { margin-top: auto; }
+.publisher-focused-actions > :last-child { margin-bottom: auto; }
+.publisher-action-button.text-formatting { min-height: 48px; flex-shrink: 0; font-size: 15px; border-color: #16677a; color: #0d5f75; }
+@media (min-width: 861px) {
+  .publisher-focused-actions.has-reference-controls { gap: 10px; padding-top: 56px; }
+}
+@media (max-width: 860px) {
+  .publisher-focused-actions > :first-child, .publisher-focused-actions > :last-child { margin-block: 0; }
+  .publisher-action-button.text-formatting { position: fixed; top: 56px; right: 10px; width: auto; min-height: 38px; padding: 8px 12px; flex-direction: row; gap: 6px; z-index: 25; }
 }
 
 .publisher-action-button {
@@ -7964,3 +8037,6 @@
     font-weight: 800;
   }
 }
+
+/* Editing surfaces and diagnostics never belong to a printed newspaper. */
+@media print { [data-editor-only="true"], [data-sandbox-toolbar="true"] { display:none !important; } }

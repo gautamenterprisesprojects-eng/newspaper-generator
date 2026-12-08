@@ -1,3 +1,4 @@
+import {storyBulletins} from "@/lib/sandbox/bulletins";
 import { randomUUID } from "crypto";
 import https from "https";
 import { NextResponse } from "next/server";
@@ -20,7 +21,7 @@ import { loadNmsBundleNewswireStories } from "@/lib/nms/nmsBundleStories";
 const DEFAULT_API_BASE_URL = "https://api.gautamenterprises.org";
 const GAUTAM_ENGLISH_API_BASE_URL = "https://api.gautamenterprises.org";
 const GAUTAM_ENGLISH_API_KEY =
-  "1f167aa0133f4836b63de2e751228b55a5b730bd95df43379c2901bbe1a7d4d3";
+  process.env.NEWSWIRE_ENGLISH_API_KEY || process.env.GAUTAM_NEWS_API_KEY || process.env.NEWSWIRE_API_KEY || "";
 
 export const runtime = "nodejs";
 
@@ -43,6 +44,7 @@ type DeliveryArticle = {
 };
 
 type DeliveryRecord = {
+  bulletins?: unknown;
   id?: string | number;
   rewrite_id?: string | number;
   news_id?: string | number;
@@ -160,7 +162,57 @@ const GAUTAM_CATEGORY_BY_APP_CATEGORY: Record<string, string> = {
   Business: "Business",
   Health: "Health",
   Entertainment: "Entertainment",
+  Dharma: "Dharma",
 };
+
+/**
+ * English upstream requests always ask for this exact limit, whatever the
+ * caller wanted, and the route trims the result itself.
+ *
+ * The upstream appears to cache per (category, limit): the same pair comes
+ * back in ~3s once it has been asked for, while a limit it has not seen
+ * recently can take minutes. The old code derived the limit from the
+ * caller (limit*2+4) and then retried at two more sizes, so a batch asking
+ * for different counts generated a different cache key nearly every time
+ * and paid the cold cost on all three attempts. "Madhya Pradesh" is the
+ * category where that was fatal -- measured: limit=44 did not answer
+ * within 150s, so all three attempts blew the 12s budget and the route
+ * returned an empty list, which the wizard shows as "0 articles".
+ *
+ * One fixed size keeps the key stable, so the first call warms it for
+ * every later one. 100 is the upstream cap, so this also fetches the
+ * deepest pool available in a single call.
+ */
+const ENGLISH_UPSTREAM_FIXED_LIMIT = 100;
+
+/**
+ * Raw successful English upstream payloads, briefly memoised per category.
+ *
+ * A cold category on this upstream can take minutes while a warm one takes
+ * ~3s, and one batch run asks for the same handful of categories once per
+ * page. Without this, every page re-rolled that dice and any page whose
+ * call happened to land cold came back empty. Only successful non-empty
+ * responses are stored, so a failure is never cached.
+ *
+ * The raw records are cached, not the selection: selectFreshUnusedRandom
+ * still shuffles per request, so pages keep getting different stories.
+ */
+const ENGLISH_UPSTREAM_CACHE_TTL_MS = 10 * 60 * 1000;
+const englishUpstreamCache = new Map<string, { storedAt: number; records: DeliveryRecord[] }>();
+
+/**
+ * How long a category that just failed is treated as down.
+ *
+ * Raising the per-call budget to 60s made a DEAD category far more
+ * expensive than a slow one: the portal's default page plan puts
+ * "Madhya Pradesh" on most inside pages, so an 8-page English batch would
+ * have sat through 60s of nothing per page. One page pays that, the rest
+ * of the run fails instantly (and still gets the stale payload when there
+ * is one). Short enough that a recovering upstream is picked up within a
+ * minute and a half.
+ */
+const ENGLISH_UPSTREAM_FAILURE_TTL_MS = 90 * 1000;
+const englishUpstreamFailures = new Map<string, number>();
 
 const getApiBaseUrls = () => {
   const configured =
@@ -182,9 +234,26 @@ const getGautamEnglishApiKey = () =>
   process.env.NEWSWIRE_ENGLISH_API_KEY ||
   GAUTAM_ENGLISH_API_KEY;
 
-const fetchGautamJson = (url: URL, apiKey: string): Promise<{ status: number; ok: boolean; payload: unknown }> =>
+const fetchGautamJson = (
+  url: URL,
+  apiKey: string,
+  timeoutMs = 30000,
+): Promise<{ status: number; ok: boolean; payload: unknown }> =>
   new Promise((resolve, reject) => {
-    const request = https.request(
+    let settled = false;
+    let request: ReturnType<typeof https.request>;
+    const failOnce = (error: Error) => {
+      if (settled) return;
+      settled = true;
+      clearTimeout(wallTimer);
+      request.destroy(error);
+      reject(error);
+    };
+    const wallTimer = setTimeout(() => {
+      failOnce(new Error("English news API request timed out."));
+    }, timeoutMs);
+
+    request = https.request(
       url,
       {
         method: "GET",
@@ -201,22 +270,31 @@ const fetchGautamJson = (url: URL, apiKey: string): Promise<{ status: number; ok
         response.on("end", () => {
           const body = Buffer.concat(chunks).toString("utf8");
           try {
+            settled = true;
+            clearTimeout(wallTimer);
             resolve({
               status: response.statusCode ?? 0,
               ok: Boolean(response.statusCode && response.statusCode >= 200 && response.statusCode < 300),
               payload: body ? JSON.parse(body) : null,
             });
           } catch (error) {
+            settled = true;
+            clearTimeout(wallTimer);
             reject(error);
           }
         });
       },
     );
 
-    request.setTimeout(30000, () => {
-      request.destroy(new Error("English news API request timed out."));
+    request.setTimeout(timeoutMs, () => {
+      failOnce(new Error("English news API request timed out."));
     });
-    request.on("error", reject);
+    request.on("error", (error) => {
+      if (settled) return;
+      settled = true;
+      clearTimeout(wallTimer);
+      reject(error);
+    });
     request.end();
   });
 
@@ -498,6 +576,7 @@ const normalizeLocalizedContent = (
     headline: normalized.headline,
     kicker: rawKicker,
     subheadings: summaryList,
+    bulletins: storyBulletins((ui as {bulletins?:unknown}|undefined)?.bulletins??(useTopLevelFields?record.bulletins:undefined),language,normalized.headline),
     subheadline: normalized.subheading,
     body: normalized.body,
     shortBody: normalizeArticleBodyText(shortBody, normalized.headline, normalized.subheading),
@@ -544,6 +623,7 @@ const normalizeDeliveryRecord = (
     mediumBody: legacy?.mediumBody ?? "",
     longBody: legacy?.longBody ?? "",
     summary: legacy?.subheadings ?? [],
+    bulletins: legacy?.bulletins??[],
     caption: legacy?.caption ?? "",
     imageUrl,
     imageCaption: legacy?.imageCaption ?? "",
@@ -660,42 +740,68 @@ export async function GET(request: Request) {
       );
     }
 
-    const upstreamUrl = new URL("/api/v1/delivery/news", GAUTAM_ENGLISH_API_BASE_URL);
-    upstreamUrl.searchParams.set("language", "english");
-    upstreamUrl.searchParams.set("category", upstreamCategory);
-    // Always request the upstream's full pool, not the caller's `limit` --
-    // selectFreshUnusedRandom below needs the whole pool to pick a random,
-    // unused, last-24h subset from, not just the top N by recency.
-    upstreamUrl.searchParams.set("limit", "50");
+    const buildEnglishUpstreamUrl = (upstreamLimit: number) => {
+      const upstreamUrl = new URL("/api/v1/delivery/news", GAUTAM_ENGLISH_API_BASE_URL);
+      upstreamUrl.searchParams.set("language", "english");
+      upstreamUrl.searchParams.set("category", upstreamCategory);
+      upstreamUrl.searchParams.set("limit", String(upstreamLimit));
+      return upstreamUrl;
+    };
 
-    // The upstream has genuine latency spikes into the high-teens/30s range
-    // on an otherwise-healthy endpoint -- confirmed live, the "National"
-    // category alone timing out at exactly the 30s per-attempt budget while
-    // every other English category returned in a couple of seconds. The
-    // Hindi/default path already gives a jittery upstream a second attempt
-    // for the same reason (see UPSTREAM_MAX_ATTEMPTS above); this English
-    // path had none, so a single slow response failed the request outright.
-    const GAUTAM_ENGLISH_MAX_ATTEMPTS = 2;
+    // English front templates need a deeper pool than Hindi because some
+    // upstream rows have photos but no usable localized English body. Start
+    // with the caller's full requested pool, then retry smaller only when the
+    // upstream stalls.
+    const upstreamLimits = [ENGLISH_UPSTREAM_FIXED_LIMIT];
+    // Was 12s, which this upstream cannot meet on a cold category -- the
+    // Hindi path has always allowed 25s per try AND retried across several
+    // base URLs, so English was running on less than half the budget of
+    // the path that works. One stable-key call is now given room to warm
+    // the cache; every later call for the same category returns in ~3s.
+    const GAUTAM_ENGLISH_TIMEOUT_MS = 60000;
     let lastErrorMessage = "English news API request failed.";
     let lastErrorStatus = 502;
+    let lastAttemptedLimit = 0;
 
-    for (let attempt = 1; attempt <= GAUTAM_ENGLISH_MAX_ATTEMPTS; attempt += 1) {
+    for (const upstreamLimit of upstreamLimits) {
+      lastAttemptedLimit = upstreamLimit;
       try {
-        const response = await fetchGautamJson(upstreamUrl, getGautamEnglishApiKey());
-        const payload = response.payload as {
-          success?: boolean;
-          data?: DeliveryRecord[];
-          error?: unknown;
-        } | null;
+        const cacheKey = `${upstreamCategory}|${upstreamLimit}`;
+        const cached = englishUpstreamCache.get(cacheKey);
+        let upstreamRecords =
+          cached && Date.now() - cached.storedAt < ENGLISH_UPSTREAM_CACHE_TTL_MS ? cached.records : null;
 
-        if (!response.ok || payload?.success === false || !Array.isArray(payload?.data)) {
-          lastErrorMessage = getString(payload?.error) || `English news API failed with ${response.status}`;
-          lastErrorStatus = response.ok ? 502 : response.status || 502;
+        const failedAt = englishUpstreamFailures.get(cacheKey);
+        if (!upstreamRecords && failedAt !== undefined && Date.now() - failedAt < ENGLISH_UPSTREAM_FAILURE_TTL_MS) {
+          lastErrorMessage = "English news API is not responding for this category (recently timed out).";
+          lastErrorStatus = 504;
           continue;
         }
 
+        if (!upstreamRecords) {
+          const upstreamUrl = buildEnglishUpstreamUrl(upstreamLimit);
+          const response = await fetchGautamJson(upstreamUrl, getGautamEnglishApiKey(), GAUTAM_ENGLISH_TIMEOUT_MS);
+          const payload = response.payload as {
+            success?: boolean;
+            data?: DeliveryRecord[];
+            error?: unknown;
+          } | null;
+
+          if (!response.ok || payload?.success === false || !Array.isArray(payload?.data)) {
+            lastErrorMessage = getString(payload?.error) || `English news API failed with ${response.status}`;
+            lastErrorStatus = response.ok ? 502 : response.status || 502;
+            continue;
+          }
+
+          upstreamRecords = payload.data;
+          englishUpstreamFailures.delete(cacheKey);
+          if (upstreamRecords.length > 0) {
+            englishUpstreamCache.set(cacheKey, { storedAt: Date.now(), records: upstreamRecords });
+          }
+        }
+
         const records = await selectFreshUnusedRandom(
-          payload.data
+          upstreamRecords
             .filter((record) => recordMatchesRequestedCategory(record, category))
             .filter((record) => recordPassesCategoryContentGuard(record, category))
             .map((record) => normalizeDeliveryRecord(record, category, requestedLanguage)),
@@ -712,17 +818,69 @@ export async function GET(request: Request) {
             language: "english",
             count: records.length,
             baseUrl: GAUTAM_ENGLISH_API_BASE_URL,
+            upstreamLimit,
           },
         });
       } catch (error) {
         lastErrorMessage = error instanceof Error ? error.message : "English news API request failed.";
         lastErrorStatus = 502;
+        englishUpstreamFailures.set(`${upstreamCategory}|${upstreamLimit}`, Date.now());
+      }
+    }
+
+    // Last resort before giving the caller nothing: serve the newest
+    // payload this process ever got for the category, however old.
+    // This upstream can stop answering a category entirely (measured:
+    // "Madhya Pradesh" returning nothing within 150s at three different
+    // limits, hours after serving 200 articles in ~3s), and no timeout
+    // can fix that. Yesterday's real English articles beat an empty page,
+    // and beat the built-in fallback pool, which is Hindi and would put
+    // Hindi copy on an English page. Flagged via meta.stale so a caller
+    // (and anyone reading logs) can tell this apart from a live answer.
+    const stale = englishUpstreamCache.get(`${upstreamCategory}|${ENGLISH_UPSTREAM_FIXED_LIMIT}`);
+    if (stale && stale.records.length > 0) {
+      const staleRecords = await selectFreshUnusedRandom(
+        stale.records
+          .filter((record) => recordMatchesRequestedCategory(record, category))
+          .filter((record) => recordPassesCategoryContentGuard(record, category))
+          .map((record) => normalizeDeliveryRecord(record, category, requestedLanguage)),
+        limit,
+        ENGLISH_FRESHNESS_WINDOW_MS,
+      );
+      if (staleRecords.length > 0) {
+        return NextResponse.json({
+          success: true,
+          data: staleRecords,
+          meta: {
+            category,
+            upstreamCategory,
+            language: "english",
+            count: staleRecords.length,
+            baseUrl: GAUTAM_ENGLISH_API_BASE_URL,
+            stale: true,
+            staleAgeMs: Date.now() - stale.storedAt,
+            warning: lastErrorMessage,
+          },
+        });
       }
     }
 
     return NextResponse.json(
-      { success: false, error: lastErrorMessage },
-      { status: lastErrorStatus },
+      {
+        success: true,
+        data: [],
+        meta: {
+          category,
+          upstreamCategory,
+          language: "english",
+          count: 0,
+          baseUrl: "english-upstream-timeout",
+          warning: lastErrorMessage,
+          status: lastErrorStatus,
+          upstreamLimit: lastAttemptedLimit,
+        },
+      },
+      { status: 200 },
     );
   }
 

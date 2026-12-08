@@ -13,6 +13,7 @@ type InlineObjectTextEditorProps = {
   onSelectionChange: (start: number, end: number) => void;
   onCommit: () => void;
   onCancel: () => void;
+  onHorizontalScale?: (step: number, start: number, end: number) => void;
 };
 
 // `fontStyle` here follows the same convention Konva's Text uses: a
@@ -72,6 +73,7 @@ export function InlineObjectTextEditor({
   onSelectionChange,
   onCommit,
   onCancel,
+  onHorizontalScale,
 }: InlineObjectTextEditorProps) {
   const textareaRef = useRef<HTMLTextAreaElement | null>(null);
 
@@ -104,6 +106,14 @@ export function InlineObjectTextEditor({
   };
 
   const handleKeyDown = (event: KeyboardEvent<HTMLTextAreaElement>) => {
+    if(event.nativeEvent.isComposing)return;
+    if (onHorizontalScale && (event.ctrlKey || event.metaKey) &&
+        (["[", "]"].includes(event.key) || ["BracketLeft", "BracketRight"].includes(event.code))) {
+      event.preventDefault(); event.stopPropagation();
+      const direction = event.key === "[" || event.code === "BracketLeft" ? -1 : 1;
+      onHorizontalScale(direction * (event.altKey ? 1 : 5), event.currentTarget.selectionStart, event.currentTarget.selectionEnd);
+      return;
+    }
     if (event.key === "Escape") {
       event.preventDefault();
       onCancel();
@@ -117,7 +127,7 @@ export function InlineObjectTextEditor({
   };
 
   return (
-    <textarea
+    <textarea data-editor-only="true"
       ref={textareaRef}
       className="inline-object-editor"
       aria-label={`Edit ${objectType}`}

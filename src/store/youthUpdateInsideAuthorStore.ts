@@ -1,6 +1,7 @@
 "use client";
 
 import { create } from "zustand";
+import { getDraftRestoreEpoch } from "@/lib/drafts/DraftLifecycle";
 import {
   YOUTH_UPDATE_INSIDE_AUTHOR_DEFAULTS,
   YOUTH_UPDATE_INSIDE_AUTHOR_SLOT_DEFAULTS,
@@ -86,6 +87,7 @@ export const loadYouthUpdateInsideAuthorsFromPortal = async ({
   }
   if (!force && inFlightLoad) return inFlightLoad;
 
+  const draftEpoch = getDraftRestoreEpoch();
   inFlightLoad = (async () => {
     try {
       const response = await fetch(`${apiBase}/publisher/youth-update-inside-author/${publisherId}`, {
@@ -94,6 +96,7 @@ export const loadYouthUpdateInsideAuthorsFromPortal = async ({
       if (!response.ok) return null;
 
       const slots = normalizePortalAuthors((await response.json()) as PortalInsideAuthorResponse);
+      if (getDraftRestoreEpoch() !== draftEpoch) return null;
       useYouthUpdateInsideAuthorStore.getState().setAuthors(slots);
       loadedKey = key;
       return slots;
